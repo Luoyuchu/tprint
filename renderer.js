@@ -8,7 +8,7 @@ const M1Renderer = (() => {
     mono: '"SF Mono", "Menlo", "PingFang SC", ui-monospace, monospace',
   };
 
-  // Visual preview gray values matching real M1 203 DPI thermal paper output
+  // Visual preview gray values matching real 203 DPI thermal paper output
   const TONE_PREVIEW_HEX = {
     white: "#ffffff",
     pale: "#dadada",
@@ -17,6 +17,432 @@ const M1Renderer = (() => {
     dark: "#474747",
     black: "#000000",
   };
+
+  const TONE_TO_SHADE = {
+    black: 100,
+    dark: 72,
+    mid: 50,
+    light: 30,
+    pale: 15,
+    white: 0,
+  };
+
+  function clampNum(v, min, max) {
+    return v < min ? min : v > max ? max : v;
+  }
+
+  function shadeToTone(shade) {
+    const s = clampNum(Math.round(Number(shade)), 0, 100);
+    if (s >= 86) return "black";
+    if (s >= 61) return "dark";
+    if (s >= 40) return "mid";
+    if (s >= 22) return "light";
+    return "pale";
+  }
+
+  const TEXT_DITHER_MODES = [
+    { id: "atkinson",  label: "柔细抖动" },
+    { id: "blueNoise", label: "蓝噪声" },
+    { id: "bayer",     label: "网点" },
+    { id: "thermal5",  label: "平涂" },
+  ];
+
+  const EDGE_MODES = [
+    { id: "none",      label: "无" },
+    { id: "dog",       label: "DoG 线稿" },
+    { id: "sobel",     label: "Sobel 轮廓" },
+    { id: "laplacian", label: "细节锐化" },
+    { id: "halo",      label: "留白描边" },
+  ];
+
+  const FRAME_CATALOG = [
+    { id: "none",      label: "无",     icon: "none" },
+    { id: "polaroid",  label: "拍立得", icon: "polaroid" },
+    { id: "stamp",     label: "邮票",   icon: "stamp" },
+    { id: "film",      label: "胶片",   icon: "film" },
+    { id: "double",    label: "双线",   icon: "double" },
+    { id: "circle",    label: "圆形",   icon: "circle" },
+    { id: "tape",      label: "胶带",   icon: "tape" },
+    { id: "macWindow", label: "像素窗", icon: "macWindow" },
+  ];
+
+  const DEFAULT_CURVE_POINTS = [
+    { x: 0, y: 0 },
+    { x: 255, y: 255 },
+  ];
+
+  const CURVE_PRESETS = {
+    linear: {
+      id: "linear",
+      label: "线性",
+      fullLabel: "线性",
+      points: [{ x: 0, y: 0 }, { x: 255, y: 255 }],
+    },
+    sketch: {
+      id: "sketch",
+      label: "简笔画",
+      fullLabel: "简笔画/去灰底",
+      points: [{ x: 0, y: 0 }, { x: 70, y: 20 }, { x: 175, y: 235 }, { x: 255, y: 255 }],
+    },
+    soft: {
+      id: "soft",
+      label: "素雅",
+      fullLabel: "素雅通透",
+      points: [{ x: 0, y: 22 }, { x: 95, y: 135 }, { x: 195, y: 228 }, { x: 255, y: 255 }],
+    },
+    punch: {
+      id: "punch",
+      label: "高反差",
+      fullLabel: "高反差 S",
+      points: [{ x: 0, y: 0 }, { x: 64, y: 36 }, { x: 192, y: 222 }, { x: 255, y: 255 }],
+    },
+    shadowLift: {
+      id: "shadowLift",
+      label: "提亮",
+      fullLabel: "暗部提亮",
+      points: [{ x: 0, y: 18 }, { x: 64, y: 110 }, { x: 160, y: 198 }, { x: 255, y: 255 }],
+    },
+    poster: {
+      id: "poster",
+      label: "版画",
+      fullLabel: "版画强对比",
+      points: [{ x: 0, y: 0 }, { x: 96, y: 16 }, { x: 148, y: 242 }, { x: 255, y: 255 }],
+    },
+  };
+
+  const CURVE_PRESET_LIST = Object.values(CURVE_PRESETS);
+
+  function normalizeCurvePoints(points) {
+    if (!Array.isArray(points) || points.length < 2) {
+      return DEFAULT_CURVE_POINTS.map((p) => ({ x: p.x, y: p.y }));
+    }
+    const cleaned = [];
+    for (const pt of points) {
+      if (!pt || typeof pt !== "object") continue;
+      const x = Number(pt.x);
+      const y = Number(pt.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      cleaned.push({
+        x: clampNum(Math.round(x), 0, 255),
+        y: clampNum(Math.round(y), 0, 255),
+      });
+    }
+    if (cleaned.length < 2) {
+      return DEFAULT_CURVE_POINTS.map((p) => ({ x: p.x, y: p.y }));
+    }
+    cleaned.sort((a, b) => a.x - b.x);
+    const deduped = [];
+    for (const pt of cleaned) {
+      if (deduped.length > 0 && deduped[deduped.length - 1].x === pt.x) {
+        deduped[deduped.length - 1].y = pt.y;
+      } else {
+        deduped.push(pt);
+      }
+    }
+    if (deduped.length < 2) {
+      return DEFAULT_CURVE_POINTS.map((p) => ({ x: p.x, y: p.y }));
+    }
+    return deduped;
+  }
+
+  function isIdentityCurve(points) {
+    if (!Array.isArray(points) || points.length < 2) return true;
+    const pts = normalizeCurvePoints(points);
+    return (
+      pts.length === 2 &&
+      pts[0].x === 0 &&
+      pts[0].y === 0 &&
+      pts[1].x === 255 &&
+      pts[1].y === 255
+    );
+  }
+
+  /**
+   * Monotone Cubic Hermite Spline (Fritsch-Carlson / Brodlie) tone curve LUT.
+   * Guarantees smooth C1 interpolation without overshoot or unwanted inversions.
+   */
+  function buildCurveLut(points) {
+    const pts = normalizeCurvePoints(points);
+    const lut = new Uint8Array(256);
+    const n = pts.length;
+
+    if (n === 2) {
+      const p0 = pts[0];
+      const p1 = pts[1];
+      const dx = Math.max(1e-6, p1.x - p0.x);
+      for (let x = 0; x < 256; x++) {
+        if (x <= p0.x) {
+          lut[x] = p0.y;
+        } else if (x >= p1.x) {
+          lut[x] = p1.y;
+        } else {
+          const t = (x - p0.x) / dx;
+          lut[x] = clampNum(Math.round(p0.y + (p1.y - p0.y) * t), 0, 255);
+        }
+      }
+      return lut;
+    }
+
+    const h = new Float64Array(n - 1);
+    const d = new Float64Array(n - 1);
+    for (let i = 0; i < n - 1; i++) {
+      h[i] = pts[i + 1].x - pts[i].x;
+      d[i] = (pts[i + 1].y - pts[i].y) / h[i];
+    }
+
+    const m = new Float64Array(n);
+    m[0] = d[0];
+    m[n - 1] = d[n - 2];
+
+    for (let i = 1; i < n - 1; i++) {
+      if (d[i - 1] * d[i] <= 0) {
+        m[i] = 0;
+      } else {
+        // Weighted harmonic mean (Fritsch-Butland / Brodlie) for uneven knot spacing
+        const w1 = 2 * h[i] + h[i - 1];
+        const w2 = h[i] + 2 * h[i - 1];
+        m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i]);
+      }
+    }
+
+    // Fritsch-Carlson monotonicity clamp per interval
+    for (let i = 0; i < n - 1; i++) {
+      if (Math.abs(d[i]) < 1e-9) {
+        m[i] = 0;
+        m[i + 1] = 0;
+      } else {
+        let alpha = m[i] / d[i];
+        let beta = m[i + 1] / d[i];
+        if (alpha < 0) {
+          m[i] = 0;
+          alpha = 0;
+        }
+        if (beta < 0) {
+          m[i + 1] = 0;
+          beta = 0;
+        }
+        const mag = Math.hypot(alpha, beta);
+        if (mag > 3) {
+          const tau = 3 / mag;
+          m[i] = tau * alpha * d[i];
+          m[i + 1] = tau * beta * d[i];
+        }
+      }
+    }
+
+    let seg = 0;
+    const firstX = pts[0].x;
+    const lastX = pts[n - 1].x;
+    for (let x = 0; x < 256; x++) {
+      if (x <= firstX) {
+        lut[x] = pts[0].y;
+        continue;
+      }
+      if (x >= lastX) {
+        lut[x] = pts[n - 1].y;
+        continue;
+      }
+      while (seg < n - 2 && x > pts[seg + 1].x) {
+        seg++;
+      }
+      const hi = h[seg];
+      const t = (x - pts[seg].x) / hi;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const h00 = 2 * t3 - 3 * t2 + 1;
+      const h10 = t3 - 2 * t2 + t;
+      const h01 = -2 * t3 + 3 * t2;
+      const h11 = t3 - t2;
+      const y = h00 * pts[seg].y + h10 * hi * m[seg] + h01 * pts[seg + 1].y + h11 * hi * m[seg + 1];
+      lut[x] = clampNum(Math.round(y), 0, 255);
+    }
+
+    return lut;
+  }
+
+  function serializeCurvePoints(points) {
+    if (isIdentityCurve(points)) return "lin";
+    return normalizeCurvePoints(points)
+      .map((p) => `${p.x},${p.y}`)
+      .join(";");
+  }
+
+  /**
+   * Pixel-level edge extraction & enhancement applied AFTER tone curve LUT
+   * and BEFORE dithering. Composable with all 14 dithering/art algorithms.
+   */
+  function applyEdgeFilter(lum, w, h, edgeMode, edgeStrength) {
+    const s = clampNum(Number(edgeStrength) || 0, 0, 100) / 100;
+    if (!edgeMode || edgeMode === "none" || s <= 0 || w < 2 || h < 2) {
+      return lum;
+    }
+
+    const n = w * h;
+    const out = new Float32Array(n);
+
+    if (edgeMode === "dog") {
+      // Difference-of-Gaussians dark line extraction — crisp anime/sketch outlines
+      const gSmall = gaussianBlur2D(lum, w, h, 0.65);
+      const gLarge = gaussianBlur2D(lum, w, h, 1.85);
+      const gain = 3.6 * s;
+      for (let i = 0; i < n; i++) {
+        const valley = gLarge[i] - gSmall[i];
+        const darken = valley > 2.2 ? (valley - 2.2) * gain : 0;
+        const v = lum[i] - darken;
+        out[i] = v < 0 ? 0 : v > 255 ? 255 : v;
+      }
+      return out;
+    }
+
+    if (edgeMode === "sobel") {
+      // Sobel gradient magnitude darkened cleanly onto luminance
+      const gain = 1.85 * s;
+      const noiseFloor = 14;
+      for (let y = 0; y < h; y++) {
+        const ym = y > 0 ? y - 1 : 0;
+        const yp = y + 1 < h ? y + 1 : h - 1;
+        const row = y * w;
+        const rowM = ym * w;
+        const rowP = yp * w;
+        for (let x = 0; x < w; x++) {
+          const xm = x > 0 ? x - 1 : 0;
+          const xp = x + 1 < w ? x + 1 : w - 1;
+          const tl = lum[rowM + xm];
+          const tc = lum[rowM + x];
+          const tr = lum[rowM + xp];
+          const ml = lum[row + xm];
+          const mr = lum[row + xp];
+          const bl = lum[rowP + xm];
+          const bc = lum[rowP + x];
+          const br = lum[rowP + xp];
+          const gx = (-tl - 2 * ml - bl) + (tr + 2 * mr + br);
+          const gy = (-tl - 2 * tc - tr) + (bl + 2 * bc + br);
+          const mag = Math.hypot(gx, gy) * 0.25;
+          const edge = mag > noiseFloor ? (mag - noiseFloor) * gain : 0;
+          const v = lum[row + x] - edge;
+          out[row + x] = v < 0 ? 0 : v > 255 ? 255 : v;
+        }
+      }
+      return out;
+    }
+
+    if (edgeMode === "laplacian") {
+      // High-frequency 8-neighbor Laplacian micro-detail boost
+      const gain = 2.6 * s;
+      for (let y = 0; y < h; y++) {
+        const ym = y > 0 ? y - 1 : 0;
+        const yp = y + 1 < h ? y + 1 : h - 1;
+        const row = y * w;
+        const rowM = ym * w;
+        const rowP = yp * w;
+        for (let x = 0; x < w; x++) {
+          const xm = x > 0 ? x - 1 : 0;
+          const xp = x + 1 < w ? x + 1 : w - 1;
+          const c = lum[row + x];
+          const avg8 =
+            (lum[rowM + xm] + lum[rowM + x] + lum[rowM + xp] +
+             lum[row + xm] + lum[row + xp] +
+             lum[rowP + xm] + lum[rowP + x] + lum[rowP + xp]) * 0.125;
+          const lap = c - avg8;
+          const v = c + lap * gain;
+          out[row + x] = v < 0 ? 0 : v > 255 ? 255 : v;
+        }
+      }
+      return out;
+    }
+
+    if (edgeMode === "halo") {
+      // Haloed contour: darken dark-side edge ridge + lift a crisp 1px bright halo around it
+      const ridgeStrength = new Float32Array(n);
+      const localAvg = new Float32Array(n);
+
+      for (let y = 0; y < h; y++) {
+        const ym = y > 0 ? y - 1 : 0;
+        const yp = y + 1 < h ? y + 1 : h - 1;
+        const row = y * w;
+        const rowM = ym * w;
+        const rowP = yp * w;
+        for (let x = 0; x < w; x++) {
+          const xm = x > 0 ? x - 1 : 0;
+          const xp = x + 1 < w ? x + 1 : w - 1;
+          const tl = lum[rowM + xm];
+          const tc = lum[rowM + x];
+          const tr = lum[rowM + xp];
+          const ml = lum[row + xm];
+          const c = lum[row + x];
+          const mr = lum[row + xp];
+          const bl = lum[rowP + xm];
+          const bc = lum[rowP + x];
+          const br = lum[rowP + xp];
+
+          const avg = (tl + tc + tr + ml + c + mr + bl + bc + br) / 9;
+          localAvg[row + x] = avg;
+
+          const gx = (-tl - 2 * ml - bl) + (tr + 2 * mr + br);
+          const gy = (-tl - 2 * tc - tr) + (bl + 2 * bc + br);
+          const mag = Math.hypot(gx, gy) * 0.25;
+          const valley = avg > c ? (avg - c) * 1.45 : 0;
+          const score = mag > valley ? mag : valley;
+
+          if (score > 20 && c <= avg + 4) {
+            ridgeStrength[row + x] = score;
+          }
+        }
+      }
+
+      const darkGain = 2.1 * s;
+      const haloGain = 1.75 * s;
+      const haloBase = 38 * s;
+
+      for (let y = 0; y < h; y++) {
+        const ym = y > 0 ? y - 1 : 0;
+        const yp = y + 1 < h ? y + 1 : h - 1;
+        const row = y * w;
+        const rowM = ym * w;
+        const rowP = yp * w;
+        for (let x = 0; x < w; x++) {
+          const i = row + x;
+          const c = lum[i];
+          const ridge = ridgeStrength[i];
+          if (ridge > 20) {
+            const v = c - (ridge - 16) * darkGain;
+            out[i] = v < 0 ? 0 : v > 255 ? 255 : v;
+            continue;
+          }
+          const xm = x > 0 ? x - 1 : 0;
+          const xp = x + 1 < w ? x + 1 : w - 1;
+          let maxAdj = 0;
+          const n0 = ridgeStrength[rowM + x];
+          const n1 = ridgeStrength[rowP + x];
+          const n2 = ridgeStrength[row + xm];
+          const n3 = ridgeStrength[row + xp];
+          const n4 = ridgeStrength[rowM + xm] * 0.85;
+          const n5 = ridgeStrength[rowM + xp] * 0.85;
+          const n6 = ridgeStrength[rowP + xm] * 0.85;
+          const n7 = ridgeStrength[rowP + xp] * 0.85;
+          if (n0 > maxAdj) maxAdj = n0;
+          if (n1 > maxAdj) maxAdj = n1;
+          if (n2 > maxAdj) maxAdj = n2;
+          if (n3 > maxAdj) maxAdj = n3;
+          if (n4 > maxAdj) maxAdj = n4;
+          if (n5 > maxAdj) maxAdj = n5;
+          if (n6 > maxAdj) maxAdj = n6;
+          if (n7 > maxAdj) maxAdj = n7;
+
+          if (maxAdj > 24 && c >= localAvg[i] - 4) {
+            const liftAmt = (maxAdj - 20) * haloGain + haloBase;
+            const v = c + liftAmt;
+            out[i] = v > 255 ? 255 : v;
+          } else {
+            out[i] = c;
+          }
+        }
+      }
+      return out;
+    }
+
+    return lum;
+  }
 
   // Genuine Ulichney 32x32 Void-and-Cluster Blue-Noise dither matrix (1024 bytes, base64 encoded)
   const BLUE_NOISE_32_B64 =
@@ -205,12 +631,17 @@ const M1Renderer = (() => {
 
   const imageCache = new Map();
   const processedImageCache = new Map();
+  const histogramCache = new Map();
 
-  // Reusable scratch mask canvas to avoid per-frame DOM allocation
-  const maskCanvas = document.createElement("canvas");
-  const maskCtx = maskCanvas.getContext("2d", { willReadFrequently: true });
+  // Lazily initialized scratch mask canvas (avoids DOM access at module load time)
+  let maskCanvas = null;
+  let maskCtx = null;
 
   function ensureMaskSize(w, h) {
+    if (!maskCanvas) {
+      maskCanvas = document.createElement("canvas");
+      maskCtx = maskCanvas.getContext("2d", { willReadFrequently: true });
+    }
     if (maskCanvas.width !== w) maskCanvas.width = w;
     if (maskCanvas.height !== h) maskCanvas.height = h;
   }
@@ -220,6 +651,13 @@ const M1Renderer = (() => {
     const cached = imageCache.get(dataUrl);
     if (cached) {
       if (cached.complete && cached.naturalWidth > 0) return cached;
+      if (typeof onLoad === "function") {
+        const prev = cached.onload;
+        cached.onload = () => {
+          if (typeof prev === "function") prev();
+          onLoad(cached);
+        };
+      }
       return null;
     }
     const img = new Image();
@@ -235,6 +673,119 @@ const M1Renderer = (() => {
     if (dataUrl && img) {
       imageCache.set(dataUrl, img);
     }
+  }
+
+  /**
+   * Compute a normalized luminance histogram (default 64 bins, values in [0..1]).
+   * Accepts a dataUrl string, HTMLImageElement/HTMLCanvasElement, RGBA ImageData,
+   * or a Float32Array/Uint8Array of luminance values.
+   */
+  function computeImageHistogram(source, bins = 64, onLoad = null) {
+    const binCount = clampNum(Math.round(Number(bins) || 64), 8, 256);
+    if (!source) return null;
+
+    // Direct luminance array support (useful for unit tests / pipelines)
+    if (source instanceof Float32Array || source instanceof Uint8Array) {
+      const counts = new Uint32Array(binCount);
+      const scale = binCount / 256;
+      let maxCount = 0;
+      for (let i = 0; i < source.length; i++) {
+        const v = clampNum(source[i], 0, 255);
+        const b = Math.min(binCount - 1, Math.floor(v * scale));
+        const c = ++counts[b];
+        if (c > maxCount) maxCount = c;
+      }
+      const norm = maxCount > 0 ? 1 / maxCount : 0;
+      const out = new Array(binCount);
+      for (let i = 0; i < binCount; i++) out[i] = counts[i] * norm;
+      return out;
+    }
+
+    // Direct ImageData / { data, width, height } support
+    if (source.data && Number.isFinite(source.width) && Number.isFinite(source.height)) {
+      const d = source.data;
+      const counts = new Uint32Array(binCount);
+      const scale = binCount / 256;
+      let maxCount = 0;
+      const n = source.width * source.height;
+      for (let i = 0; i < n; i++) {
+        const idx = i * 4;
+        const alpha = d[idx + 3] / 255;
+        let gray = d[idx] * 0.299 + d[idx + 1] * 0.587 + d[idx + 2] * 0.114;
+        gray = clampNum(gray * alpha + 255 * (1 - alpha), 0, 255);
+        const b = Math.min(binCount - 1, Math.floor(gray * scale));
+        const c = ++counts[b];
+        if (c > maxCount) maxCount = c;
+      }
+      const norm = maxCount > 0 ? 1 / maxCount : 0;
+      const out = new Array(binCount);
+      for (let i = 0; i < binCount; i++) out[i] = counts[i] * norm;
+      return out;
+    }
+
+    let cacheKey = null;
+    let img = source;
+    if (typeof source === "string") {
+      cacheKey = `${source.length}|${source.slice(0, 48)}|${source.slice(-24)}|${binCount}`;
+      const cached = histogramCache.get(cacheKey);
+      if (cached) return cached.slice();
+      img = loadImageFromDataUrl(source, onLoad);
+      if (!img) return null;
+    }
+
+    const natW = img.naturalWidth || img.width || 0;
+    const natH = img.naturalHeight || img.height || 0;
+    if (natW <= 0 || natH <= 0) return null;
+
+    const maxDim = 160;
+    const ratio = Math.min(1, maxDim / Math.max(natW, natH));
+    const sw = Math.max(1, Math.round(natW * ratio));
+    const sh = Math.max(1, Math.round(natH * ratio));
+
+    const off = document.createElement("canvas");
+    off.width = sw;
+    off.height = sh;
+    const octx = off.getContext("2d", { willReadFrequently: true });
+    octx.fillStyle = "#ffffff";
+    octx.fillRect(0, 0, sw, sh);
+    octx.drawImage(img, 0, 0, sw, sh);
+
+    const imgData = octx.getImageData(0, 0, sw, sh);
+    const out = computeImageHistogram(imgData, binCount);
+    if (cacheKey && out) {
+      if (histogramCache.size > 32) histogramCache.clear();
+      histogramCache.set(cacheKey, out.slice());
+    }
+    return out;
+  }
+
+  // Grapheme & emoji utilities (preserves surrogate pairs, ZWJ emoji sequences, variation selectors)
+  const graphemeSegmenter =
+    typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+      ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+      : null;
+
+  function splitGraphemes(str) {
+    if (!str) return [];
+    if (graphemeSegmenter) {
+      const parts = [];
+      for (const seg of graphemeSegmenter.segment(str)) {
+        parts.push(seg.segment);
+      }
+      return parts;
+    }
+    return Array.from(str);
+  }
+
+  let emojiRegex = null;
+  try {
+    emojiRegex = new RegExp("\\p{Extended_Pictographic}", "u");
+  } catch {
+    emojiRegex = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
+  }
+
+  function hasColorEmoji(str) {
+    return typeof str === "string" && str.length > 0 && emojiRegex.test(str);
   }
 
   function degToRad(deg) {
@@ -329,12 +880,15 @@ const M1Renderer = (() => {
   function measureTextWithSpacing(ctx, text, letterSpacing) {
     if (!text) return 0;
     const base = ctx.measureText(text).width;
-    if (!letterSpacing || text.length <= 1) return base;
-    return base + letterSpacing * (text.length - 1);
+    if (!letterSpacing) return base;
+    const chars = splitGraphemes(text);
+    if (chars.length <= 1) return base;
+    return base + letterSpacing * (chars.length - 1);
   }
 
   function wrapLines(ctx, rawText, maxWidth, letterSpacing, vertical) {
-    const text = vertical ? rawText.replace(/\r/g, "").split("").join("\n") : rawText.replace(/\r/g, "");
+    const cleanRaw = rawText.replace(/\r/g, "");
+    const text = vertical ? splitGraphemes(cleanRaw).filter((c) => c !== "\n").join("\n") : cleanRaw;
     const paragraphs = text.split("\n");
     const lines = [];
     const safeMax = Math.max(12, maxWidth);
@@ -348,7 +902,27 @@ const M1Renderer = (() => {
         lines.push(para);
         continue;
       }
-      const tokens = para.match(/[A-Za-z0-9._-]+|\s+|./gu) || [para];
+      // Group ASCII words & whitespace, keeping grapheme clusters (incl. emoji) atomic
+      const graphemes = splitGraphemes(para);
+      const tokens = [];
+      let wordBuf = "";
+      let wsBuf = "";
+      for (const g of graphemes) {
+        if (/^[A-Za-z0-9._-]+$/.test(g)) {
+          if (wsBuf) { tokens.push(wsBuf); wsBuf = ""; }
+          wordBuf += g;
+        } else if (/^\s+$/.test(g)) {
+          if (wordBuf) { tokens.push(wordBuf); wordBuf = ""; }
+          wsBuf += g;
+        } else {
+          if (wordBuf) { tokens.push(wordBuf); wordBuf = ""; }
+          if (wsBuf) { tokens.push(wsBuf); wsBuf = ""; }
+          tokens.push(g);
+        }
+      }
+      if (wordBuf) tokens.push(wordBuf);
+      if (wsBuf) tokens.push(wsBuf);
+
       let line = "";
       for (const token of tokens) {
         const candidate = line + token;
@@ -365,7 +939,7 @@ const M1Renderer = (() => {
         if (measureTextWithSpacing(ctx, trimmedToken, letterSpacing) <= safeMax) {
           line = trimmedToken;
         } else {
-          for (const ch of trimmedToken) {
+          for (const ch of splitGraphemes(trimmedToken)) {
             if (line && measureTextWithSpacing(ctx, line + ch, letterSpacing) > safeMax) {
               lines.push(line);
               line = ch;
@@ -449,7 +1023,7 @@ const M1Renderer = (() => {
       return;
     }
     let cursor = x;
-    for (const ch of line) {
+    for (const ch of splitGraphemes(line)) {
       ctx.fillText(ch, cursor, y);
       cursor += ctx.measureText(ch).width + letterSpacing;
     }
@@ -466,7 +1040,7 @@ const M1Renderer = (() => {
 
   // Stamp any mask drawn on maskCtx onto monoBits (1-bit thermal) using hardware-calibrated tone
   function compositeMaskWithTone(monoBits, widthDots, heightDots, region, threshold, tone, previewCtx) {
-    const { x0, y0, x1, y1, bw, bh } = region;
+    const { x0, y0, bw, bh } = region;
     if (bw <= 0 || bh <= 0) return;
 
     const imgData = maskCtx.getImageData(x0, y0, bw, bh);
@@ -501,6 +1075,169 @@ const M1Renderer = (() => {
     }
   }
 
+  /**
+   * Composite text and color emoji drawn on maskCtx onto monoBits with full
+   * grayscale shading (0..100%) and Atkinson / Blue-Noise / Bayer / Thermal5 dithering.
+   */
+  function compositeTextMaskToBuffer(monoBits, widthDots, heightDots, region, threshold, textOpts, previewCtx) {
+    const { x0, y0, bw, bh } = region;
+    if (bw <= 0 || bh <= 0) return;
+
+    const { shade, dither, tone, isInverted, containsEmoji } = textOpts;
+
+    // Fast path 1: inverted pure white text without color emoji
+    if (isInverted && !containsEmoji) {
+      compositeMaskWithTone(monoBits, widthDots, heightDots, region, threshold, "white", previewCtx);
+      return;
+    }
+
+    // Fast path 2: classic 5-level flat stripe mode without color emoji
+    if (!isInverted && dither === "thermal5" && !containsEmoji) {
+      compositeMaskWithTone(monoBits, widthDots, heightDots, region, threshold, tone, previewCtx);
+      return;
+    }
+
+    const imgData = maskCtx.getImageData(x0, y0, bw, bh);
+    const d = imgData.data;
+    const total = bw * bh;
+    const active = new Uint8Array(total);
+    const lumBuf = new Float32Array(total);
+    lumBuf.fill(255);
+
+    const alphaCutoff = clampNum(255 - threshold, 48, 200);
+    const shadeFrac = clampNum(Number(shade), 0, 100) / 100;
+
+    let previewData = null;
+    let previewImg = null;
+    if (previewCtx) {
+      previewImg = maskCtx.createImageData(bw, bh);
+      previewData = previewImg.data;
+    }
+
+    let hasAnyActive = false;
+    for (let ry = 0; ry < bh; ry++) {
+      const mRow = ry * bw;
+      for (let rx = 0; rx < bw; rx++) {
+        const pos = mRow + rx;
+        const idx = pos * 4;
+        const alpha = d[idx + 3];
+        if (alpha === 0) continue;
+
+        const r = d[idx];
+        const g = d[idx + 1];
+        const b = d[idx + 2];
+        const rawLuma = r * 0.299 + g * 0.587 + b * 0.114;
+        const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+        const minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
+        const sat = maxC - minC;
+
+        // Subtle chroma-aware boost keeps bright yellow/pink/cyan color emojis rich on 1-bit thermal paper
+        const adjLuma = sat > 6 ? Math.max(0, rawLuma - sat * 0.22) : rawLuma;
+        let effLuma = 255 - (255 - adjLuma) * shadeFrac;
+
+        if (isInverted) {
+          const isEmojiPixel = sat > 12 || rawLuma > 16;
+          effLuma = isEmojiPixel ? 255 - effLuma : 255;
+        }
+        effLuma = clampNum(effLuma, 0, 255);
+
+        if (previewData) {
+          const pv = Math.round(effLuma);
+          previewData[idx] = pv;
+          previewData[idx + 1] = pv;
+          previewData[idx + 2] = pv;
+          previewData[idx + 3] = alpha;
+        }
+
+        if (alpha >= alphaCutoff) {
+          active[pos] = 1;
+          lumBuf[pos] = effLuma;
+          hasAnyActive = true;
+        }
+      }
+    }
+
+    if (hasAnyActive) {
+      if (dither === "atkinson") {
+        for (let ry = 0; ry < bh; ry++) {
+          const py = y0 + ry;
+          const rowOut = py * widthDots;
+          const mRow = ry * bw;
+          for (let rx = 0; rx < bw; rx++) {
+            const pos = mRow + rx;
+            if (!active[pos]) continue;
+            const oldVal = lumBuf[pos];
+            const newVal = oldVal < 128 ? 0 : 255;
+            monoBits[rowOut + (x0 + rx)] = newVal === 0 ? 1 : 0;
+            const err = (oldVal - newVal) / 8;
+            if (err === 0) continue;
+            if (rx + 1 < bw) lumBuf[pos + 1] += err;
+            if (rx + 2 < bw) lumBuf[pos + 2] += err;
+            if (ry + 1 < bh) {
+              if (rx > 0) lumBuf[pos + bw - 1] += err;
+              lumBuf[pos + bw] += err;
+              if (rx + 1 < bw) lumBuf[pos + bw + 1] += err;
+            }
+            if (ry + 2 < bh) lumBuf[pos + bw * 2] += err;
+          }
+        }
+      } else if (dither === "blueNoise") {
+        for (let ry = 0; ry < bh; ry++) {
+          const py = y0 + ry;
+          const rowOut = py * widthDots;
+          const mRow = ry * bw;
+          const bnRow = (py & 31) << 5;
+          for (let rx = 0; rx < bw; rx++) {
+            const pos = mRow + rx;
+            if (!active[pos]) continue;
+            const px = x0 + rx;
+            const thr = BLUE_NOISE_32[bnRow + (px & 31)] + 0.5;
+            monoBits[rowOut + px] = lumBuf[pos] < thr ? 1 : 0;
+          }
+        }
+      } else if (dither === "bayer") {
+        for (let ry = 0; ry < bh; ry++) {
+          const py = y0 + ry;
+          const rowOut = py * widthDots;
+          const mRow = ry * bw;
+          const bRow = BAYER_8X8[py & 7];
+          for (let rx = 0; rx < bw; rx++) {
+            const pos = mRow + rx;
+            if (!active[pos]) continue;
+            const px = x0 + rx;
+            const thr = ((bRow[px & 7] + 0.5) / 64) * 255;
+            monoBits[rowOut + px] = lumBuf[pos] < thr ? 1 : 0;
+          }
+        }
+      } else {
+        // thermal5 fallback when color emoji is present
+        for (let ry = 0; ry < bh; ry++) {
+          const py = y0 + ry;
+          const rowOut = py * widthDots;
+          const mRow = ry * bw;
+          for (let rx = 0; rx < bw; rx++) {
+            const pos = mRow + rx;
+            if (!active[pos]) continue;
+            const px = x0 + rx;
+            monoBits[rowOut + px] = sampleIsotropicToneBit(lumaToThermalTone(lumBuf[pos]), px, py);
+          }
+        }
+      }
+    }
+
+    if (previewCtx && previewImg) {
+      maskCtx.putImageData(previewImg, x0, y0);
+      previewCtx.drawImage(maskCanvas, x0, y0, bw, bh, x0, y0, bw, bh);
+    }
+  }
+
+  function resolveTextShade(el) {
+    if (Number.isFinite(Number(el.shade))) {
+      return clampNum(Math.round(Number(el.shade)), 0, 100);
+    }
+    return TONE_TO_SHADE[el.tone] ?? 100;
+  }
+
   function renderTextToBuffer(monoBits, widthDots, heightDots, el, threshold, previewCtx) {
     const hasText = Boolean(el.text && el.text.length > 0);
     const effectiveBg = el.invert ? "black" : (el.bgTone || "none");
@@ -511,6 +1248,12 @@ const M1Renderer = (() => {
     const hw = el.w / 2;
     const hh = el.h / 2;
     const pad = el.padding ?? 4;
+    const shade = resolveTextShade(el);
+    const syncedTone = el.tone || shadeToTone(shade);
+    const dither =
+      el.dither === "atkinson" || el.dither === "blueNoise" || el.dither === "bayer" || el.dither === "thermal5"
+        ? el.dither
+        : "atkinson";
 
     // 1. Background fill (if invert or bgTone selected)
     if (effectiveBg !== "none") {
@@ -542,12 +1285,15 @@ const M1Renderer = (() => {
       );
       maskCtx.stroke();
       maskCtx.restore();
-      compositeMaskWithTone(monoBits, widthDots, heightDots, region, threshold, el.tone || "black", previewCtx);
+      compositeMaskWithTone(monoBits, widthDots, heightDots, region, threshold, syncedTone, previewCtx);
     }
 
-    // 3. Text glyphs
+    // 3. Text glyphs & color emoji
     if (hasText) {
-      const textTone = el.invert || effectiveBg === "black" ? "white" : (el.tone || "black");
+      const isInverted = Boolean(el.invert || effectiveBg === "black");
+      const textTone = isInverted ? "white" : syncedTone;
+      const containsEmoji = hasColorEmoji(el.text);
+
       maskCtx.clearRect(region.x0, region.y0, region.bw, region.bh);
       maskCtx.save();
       applyElementTransform(maskCtx, el);
@@ -586,7 +1332,16 @@ const M1Renderer = (() => {
         }
       }
       maskCtx.restore();
-      compositeMaskWithTone(monoBits, widthDots, heightDots, region, threshold, textTone, previewCtx);
+
+      compositeTextMaskToBuffer(
+        monoBits,
+        widthDots,
+        heightDots,
+        region,
+        threshold,
+        { shade, dither, tone: textTone, isInverted, containsEmoji },
+        previewCtx
+      );
     }
   }
 
@@ -635,6 +1390,8 @@ const M1Renderer = (() => {
     const contrastVal = Number(opts.contrast) || 0;
     const invert = Boolean(opts.invert);
     const sharpenOn = opts.sharpen !== false;
+    const edgeMode = opts.edgeMode || "none";
+    const edgeStrength = Number(opts.edgeStrength) || 0;
 
     const off = document.createElement("canvas");
     off.width = tw;
@@ -651,6 +1408,9 @@ const M1Renderer = (() => {
     const contrastFactor = (259 * (contrastVal + 255)) / (255 * (259 - contrastVal));
     const shift = 170 - threshold;
 
+    const useCurve = Array.isArray(opts.curvePoints) && !isIdentityCurve(opts.curvePoints);
+    const curveLut = useCurve ? buildCurveLut(opts.curvePoints) : null;
+
     for (let i = 0; i < n; i++) {
       const idx = i * 4;
       const alpha = data[idx + 3] / 255;
@@ -662,8 +1422,15 @@ const M1Renderer = (() => {
       if (invert) {
         gray = 255 - gray;
       }
-      lumRaw[i] = gray < 0 ? 0 : gray > 255 ? 255 : gray;
+      gray = gray < 0 ? 0 : gray > 255 ? 255 : gray;
+      if (curveLut) {
+        gray = curveLut[Math.round(gray)];
+      }
+      lumRaw[i] = gray;
     }
+
+    // Edge extraction & enhancement runs AFTER tone curve and BEFORE dithering
+    const lumBase = applyEdgeFilter(lumRaw, tw, th, edgeMode, edgeStrength);
 
     const bits = new Uint8Array(n);
     const lift = (v, gamma) => {
@@ -694,17 +1461,17 @@ const M1Renderer = (() => {
     };
 
     const noSharpenModes = new Set(["threshold", "lineartAtkinson", "lineart", "manga", "woodcut", "linocut", "engraving"]);
-    const lum = sharpenOn && !noSharpenModes.has(mode) ? applyUnsharpMask(lumRaw, tw, th, 0.85) : lumRaw;
+    const lum = sharpenOn && !noSharpenModes.has(mode) ? applyUnsharpMask(lumBase, tw, th, 0.85) : lumBase;
 
     if (mode === "lineartAtkinson") {
       // Anime/Illustration specialty: DoG dark contour boost + Atkinson shading
-      const gSmall = gaussianBlur2D(lumRaw, tw, th, 0.7);
-      const gLarge = gaussianBlur2D(lumRaw, tw, th, 1.9);
+      const gSmall = gaussianBlur2D(lumBase, tw, th, 0.7);
+      const gLarge = gaussianBlur2D(lumBase, tw, th, 1.9);
       const buf = new Float32Array(n);
       const edgeGain = sharpenOn ? 2.15 : 1.45;
       for (let i = 0; i < n; i++) {
         const valley = gLarge[i] > gSmall[i] ? gLarge[i] - gSmall[i] : 0;
-        const v = lift(lumRaw[i], 1.38) - valley * edgeGain;
+        const v = lift(lumBase[i], 1.38) - valley * edgeGain;
         buf[i] = v < 0 ? 0 : v > 255 ? 255 : v;
       }
       runAtkinson(buf);
@@ -812,8 +1579,8 @@ const M1Renderer = (() => {
       }
     } else if (mode === "manga") {
       // Japanese Manga Screentone + Bold Ink Outlines
-      const g1 = gaussianBlur2D(lumRaw, tw, th, 0.7);
-      const g2 = gaussianBlur2D(lumRaw, tw, th, 2.0);
+      const g1 = gaussianBlur2D(lumBase, tw, th, 0.7);
+      const g2 = gaussianBlur2D(lumBase, tw, th, 2.0);
       const edgeThr = sharpenOn ? 7.6 : 9.8;
       for (let y = 0; y < th; y++) {
         const row = y * tw;
@@ -828,7 +1595,7 @@ const M1Renderer = (() => {
             bits[i] = 1;
             continue;
           }
-          const l = lift(lumRaw[i], 1.25);
+          const l = lift(lumBase[i], 1.25);
           if (l < 42) {
             bits[i] = 1;
           } else if (l < 105) {
@@ -844,21 +1611,20 @@ const M1Renderer = (() => {
       }
     } else if (mode === "lineart") {
       // XDoG Pure Ink Line Drawing / Coloring Sticker
-      const g1 = gaussianBlur2D(lumRaw, tw, th, 0.75);
-      const g2 = gaussianBlur2D(lumRaw, tw, th, 2.1);
-      // Threshold slider tunes line sensitivity cleanly
+      const g1 = gaussianBlur2D(lumBase, tw, th, 0.75);
+      const g2 = gaussianBlur2D(lumBase, tw, th, 2.1);
       const sens = Math.max(2.5, 7.2 + (170 - threshold) * 0.08);
       for (let i = 0; i < n; i++) {
         const edge = g2[i] - g1[i];
-        if (edge > sens || (lumRaw[i] < 38 && edge > 2.0) || lumRaw[i] < 16) {
+        if (edge > sens || (lumBase[i] < 38 && edge > 2.0) || lumBase[i] < 16) {
           bits[i] = 1;
         }
       }
     } else if (mode === "woodcut") {
       // Copperplate / Woodcut +/-45° Cross-Hatching
-      const g1 = gaussianBlur2D(lumRaw, tw, th, 0.75);
-      const g2 = gaussianBlur2D(lumRaw, tw, th, 2.1);
-      const sm = gaussianBlur2D(lumRaw, tw, th, 0.6);
+      const g1 = gaussianBlur2D(lumBase, tw, th, 0.75);
+      const g2 = gaussianBlur2D(lumBase, tw, th, 2.1);
+      const sm = gaussianBlur2D(lumBase, tw, th, 0.6);
       for (let y = 0; y < th; y++) {
         const row = y * tw;
         for (let x = 0; x < tw; x++) {
@@ -886,10 +1652,10 @@ const M1Renderer = (() => {
       }
     } else if (mode === "linocut") {
       // Rubber Stamp / Linocut Adaptive Block Carving
-      const sm = gaussianBlur2D(lumRaw, tw, th, 1.0);
-      const g1 = gaussianBlur2D(lumRaw, tw, th, 0.7);
-      const g2 = gaussianBlur2D(lumRaw, tw, th, 2.4);
-      const localMean = boxBlur2D(boxBlur2D(lumRaw, tw, th, 12), tw, th, 12);
+      const sm = gaussianBlur2D(lumBase, tw, th, 1.0);
+      const g1 = gaussianBlur2D(lumBase, tw, th, 0.7);
+      const g2 = gaussianBlur2D(lumBase, tw, th, 2.4);
+      const localMean = boxBlur2D(boxBlur2D(lumBase, tw, th, 12), tw, th, 12);
       const cut = 118 - shift * 0.7;
       for (let i = 0; i < n; i++) {
         const diff = g2[i] - g1[i];
@@ -906,8 +1672,8 @@ const M1Renderer = (() => {
       }
     } else if (mode === "engraving") {
       // Variable-Width 4px Banknote Engraving Scanlines + Contour Protection
-      const g1 = gaussianBlur2D(lumRaw, tw, th, 0.7);
-      const g2 = gaussianBlur2D(lumRaw, tw, th, 2.0);
+      const g1 = gaussianBlur2D(lumBase, tw, th, 0.7);
+      const g2 = gaussianBlur2D(lumBase, tw, th, 2.0);
       const period = 4;
       for (let y0 = 0; y0 < th; y0 += period) {
         const y1 = Math.min(th, y0 + period);
@@ -915,7 +1681,7 @@ const M1Renderer = (() => {
         const cy = (y0 + y1 - 1) / 2;
         for (let x = 0; x < tw; x++) {
           let sumL = 0;
-          for (let y = y0; y < y1; y++) sumL += lift(lumRaw[y * tw + x], 1.35);
+          for (let y = y0; y < y1; y++) sumL += lift(lumBase[y * tw + x], 1.35);
           const darkness = 1 - sumL / (rowsInStrip * 255);
           const norm = Math.max(0, Math.min(1, (darkness - 0.08) / 0.85));
           const halfW = norm * (period * 0.52);
@@ -931,7 +1697,7 @@ const M1Renderer = (() => {
     } else {
       // threshold
       for (let i = 0; i < n; i++) {
-        if (lumRaw[i] < threshold) bits[i] = 1;
+        if (lumBase[i] < threshold) bits[i] = 1;
       }
     }
 
@@ -949,11 +1715,441 @@ const M1Renderer = (() => {
     return { canvas: off, inkRatio: blackCount / n };
   }
 
-  function getProcessedImageCanvas(el, img) {
-    const tw = Math.max(4, Math.min(640, Math.round(el.w)));
-    const th = Math.max(4, Math.min(640, Math.round(el.h)));
+  // --- Artistic Photo Frames Engine ---
+
+  function computeFrameLayout(frame, w, h) {
+    const f = frame || "none";
+    const hw = w / 2;
+    const hh = h / 2;
+    const minSide = Math.min(w, h);
+
+    if (f === "polaroid") {
+      const side = Math.max(4, Math.round(minSide * 0.068));
+      const top = side;
+      const bottom = Math.max(14, Math.round(h * 0.21));
+      const pw = Math.max(8, w - side * 2);
+      const ph = Math.max(8, h - top - bottom);
+      return {
+        frame: f,
+        photoRect: { x: -hw + side, y: -hh + top, w: pw, h: ph },
+        padNeeded: 8,
+        side,
+        top,
+        bottom,
+      };
+    }
+
+    if (f === "stamp") {
+      const r = clampNum(Math.round(minSide * 0.036 * 2) / 2, 2.5, 4.5);
+      const margin = Math.max(7, Math.round(r * 2.15) + 2);
+      const pw = Math.max(8, w - margin * 2);
+      const ph = Math.max(8, h - margin * 2);
+      return {
+        frame: f,
+        photoRect: { x: -hw + margin, y: -hh + margin, w: pw, h: ph },
+        padNeeded: 8,
+        scallopR: r,
+        margin,
+      };
+    }
+
+    if (f === "film") {
+      const landscape = w > h * 1.15;
+      const rail = Math.max(10, Math.min(20, Math.round(minSide * 0.135)));
+      if (landscape) {
+        const pw = Math.max(8, w - 6);
+        const ph = Math.max(8, h - rail * 2);
+        return {
+          frame: f,
+          photoRect: { x: -hw + 3, y: -hh + rail, w: pw, h: ph },
+          padNeeded: 8,
+          landscape: true,
+          rail,
+        };
+      }
+      const pw = Math.max(8, w - rail * 2);
+      const ph = Math.max(8, h - 6);
+      return {
+        frame: f,
+        photoRect: { x: -hw + rail, y: -hh + 3, w: pw, h: ph },
+        padNeeded: 8,
+        landscape: false,
+        rail,
+      };
+    }
+
+    if (f === "double") {
+      const gap = Math.max(3, Math.round(minSide * 0.042));
+      const mat = Math.max(2, Math.round(minSide * 0.03));
+      const inset = gap + mat + 2;
+      const pw = Math.max(8, w - inset * 2);
+      const ph = Math.max(8, h - inset * 2);
+      return {
+        frame: f,
+        photoRect: { x: -hw + inset, y: -hh + inset, w: pw, h: ph },
+        padNeeded: 8,
+        gap,
+        inset,
+      };
+    }
+
+    if (f === "circle") {
+      const rx = Math.max(6, hw - 1);
+      const ry = Math.max(6, hh - 1);
+      const ringGap = Math.max(4, Math.round(minSide * 0.055));
+      const irx = Math.max(4, rx - ringGap);
+      const iry = Math.max(4, ry - ringGap);
+      return {
+        frame: f,
+        photoRect: { x: -irx, y: -iry, w: irx * 2, h: iry * 2 },
+        padNeeded: 8,
+        rx,
+        ry,
+        irx,
+        iry,
+      };
+    }
+
+    if (f === "tape") {
+      const inset = 3;
+      const pw = Math.max(8, w - inset * 2);
+      const ph = Math.max(8, h - inset * 2);
+      return {
+        frame: f,
+        photoRect: { x: -hw + inset, y: -hh + inset, w: pw, h: ph },
+        padNeeded: 20,
+        inset,
+      };
+    }
+
+    if (f === "macWindow") {
+      const shadow = 2;
+      const titleH = clampNum(Math.round(h * 0.145), 13, 20);
+      const ww = Math.max(16, w - shadow);
+      const wh = Math.max(20, h - shadow);
+      const pw = Math.max(8, ww - 4);
+      const ph = Math.max(8, wh - titleH - 4);
+      return {
+        frame: f,
+        photoRect: { x: -hw + 2, y: -hh + titleH + 2, w: pw, h: ph },
+        padNeeded: 10,
+        shadow,
+        titleH,
+        ww,
+        wh,
+      };
+    }
+
+    return {
+      frame: "none",
+      photoRect: { x: -hw, y: -hh, w, h },
+      padNeeded: 6,
+    };
+  }
+
+  function traceStampPath(ctx, hw, hh, w, h, r) {
+    const nx = Math.max(4, Math.round(w / (r * 3.1)));
+    const ny = Math.max(4, Math.round(h / (r * 3.1)));
+    const pitchX = w / nx;
+    const pitchY = h / ny;
+
+    ctx.beginPath();
+    ctx.moveTo(-hw, -hh);
+
+    // Top edge (left -> right) with inward semicircular notches
+    for (let i = 0; i < nx; i++) {
+      const cx = -hw + (i + 0.5) * pitchX;
+      ctx.lineTo(cx - r, -hh);
+      ctx.arc(cx, -hh, r, Math.PI, 0, true);
+    }
+    ctx.lineTo(hw, -hh);
+
+    // Right edge (top -> bottom)
+    for (let i = 0; i < ny; i++) {
+      const cy = -hh + (i + 0.5) * pitchY;
+      ctx.lineTo(hw, cy - r);
+      ctx.arc(hw, cy, r, -Math.PI / 2, Math.PI / 2, true);
+    }
+    ctx.lineTo(hw, hh);
+
+    // Bottom edge (right -> left)
+    for (let i = nx - 1; i >= 0; i--) {
+      const cx = -hw + (i + 0.5) * pitchX;
+      ctx.lineTo(cx + r, hh);
+      ctx.arc(cx, hh, r, 0, Math.PI, true);
+    }
+    ctx.lineTo(-hw, hh);
+
+    // Left edge (bottom -> top)
+    for (let i = ny - 1; i >= 0; i--) {
+      const cy = -hh + (i + 0.5) * pitchY;
+      ctx.lineTo(-hw, cy + r);
+      ctx.arc(-hw, cy, r, Math.PI / 2, -Math.PI / 2, true);
+    }
+    ctx.closePath();
+  }
+
+  function drawMaskingTapeStrip(ctx, cx, cy, angleDeg, tapeW, tapeH) {
+    const htw = tapeW / 2;
+    const hth = tapeH / 2;
+    const teeth = 3;
+    const stepY = tapeH / teeth;
+    const jag = Math.max(1.5, tapeH * 0.16);
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(degToRad(angleDeg));
+
+    // Torn-edge masking tape silhouette
+    ctx.beginPath();
+    ctx.moveTo(-htw, -hth);
+    ctx.lineTo(htw, -hth);
+    for (let i = 0; i < teeth; i++) {
+      const yMid = -hth + (i + 0.5) * stepY;
+      const yEnd = -hth + (i + 1) * stepY;
+      ctx.lineTo(htw - jag, yMid);
+      ctx.lineTo(htw, yEnd);
+    }
+    ctx.lineTo(-htw, hth);
+    for (let i = teeth - 1; i >= 0; i--) {
+      const yMid = -hth + (i + 0.5) * stepY;
+      const yEnd = -hth + i * stepY;
+      ctx.lineTo(-htw + jag, yMid);
+      ctx.lineTo(-htw, yEnd);
+    }
+    ctx.closePath();
+
+    // Paper-white translucent backing
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+
+    // Crisp 1-bit diagonal dithered washi-tape texture clipped inside the strip
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = "#000000";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([1.5, 2.5]);
+    for (let sx = -htw - tapeH; sx <= htw + tapeH; sx += 4) {
+      ctx.beginPath();
+      ctx.moveTo(sx, -hth - 1);
+      ctx.lineTo(sx + tapeH * 0.75, hth + 1);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Crisp 1px outer tape contour
+    ctx.strokeStyle = "#000000";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * Draw processed image + artistic photo frame in element local space (-w/2..w/2, -h/2..h/2).
+   */
+  function drawFramedImage(ctx, processedCanvas, w, h, frame) {
+    const layout = computeFrameLayout(frame, w, h);
+    const { photoRect } = layout;
+    const hw = w / 2;
+    const hh = h / 2;
+    const f = layout.frame;
+
+    ctx.imageSmoothingEnabled = false;
+
+    if (f === "none") {
+      ctx.drawImage(processedCanvas, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+      return;
+    }
+
+    if (f === "polaroid") {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(-hw, -hh, w, h);
+      ctx.drawImage(processedCanvas, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+      // Outer hairline border
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(-hw + 0.6, -hh + 0.6, Math.max(1, w - 1.2), Math.max(1, h - 1.2));
+      // Subtle inner hairline around photo window
+      ctx.lineWidth = 1;
+      ctx.strokeRect(photoRect.x - 0.5, photoRect.y - 0.5, photoRect.w + 1, photoRect.h + 1);
+      return;
+    }
+
+    if (f === "stamp") {
+      traceStampPath(ctx, hw, hh, w, h, layout.scallopR);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.drawImage(processedCanvas, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(photoRect.x - 0.5, photoRect.y - 0.5, photoRect.w + 1, photoRect.h + 1);
+      return;
+    }
+
+    if (f === "film") {
+      // Solid 35mm dark cinema border
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(-hw, -hh, w, h);
+      ctx.drawImage(processedCanvas, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+
+      // Crisp white sprocket perforations along both cinema rails
+      ctx.fillStyle = "#ffffff";
+      const rail = layout.rail;
+      if (layout.landscape) {
+        const holeH = Math.max(4, Math.round(rail * 0.52));
+        const holeW = Math.max(5, Math.round(rail * 0.62));
+        const pitch = Math.max(holeW + 4, Math.round(rail * 1.15));
+        const count = Math.max(3, Math.floor((w - 8) / pitch));
+        const span = (count - 1) * pitch + holeW;
+        const startX = -span / 2;
+        const topY = -hh + (rail - holeH) / 2;
+        const botY = hh - rail + (rail - holeH) / 2;
+        for (let i = 0; i < count; i++) {
+          const hx = startX + i * pitch;
+          drawRoundedRectPath(ctx, hx, topY, holeW, holeH, 1.5);
+          ctx.fill();
+          drawRoundedRectPath(ctx, hx, botY, holeW, holeH, 1.5);
+          ctx.fill();
+        }
+      } else {
+        const holeW = Math.max(4, Math.round(rail * 0.52));
+        const holeH = Math.max(5, Math.round(rail * 0.62));
+        const pitch = Math.max(holeH + 4, Math.round(rail * 1.15));
+        const count = Math.max(3, Math.floor((h - 8) / pitch));
+        const span = (count - 1) * pitch + holeH;
+        const startY = -span / 2;
+        const leftX = -hw + (rail - holeW) / 2;
+        const rightX = hw - rail + (rail - holeW) / 2;
+        for (let i = 0; i < count; i++) {
+          const hy = startY + i * pitch;
+          drawRoundedRectPath(ctx, leftX, hy, holeW, holeH, 1.5);
+          ctx.fill();
+          drawRoundedRectPath(ctx, rightX, hy, holeW, holeH, 1.5);
+          ctx.fill();
+        }
+      }
+      return;
+    }
+
+    if (f === "double") {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(-hw, -hh, w, h);
+      ctx.drawImage(processedCanvas, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(-hw + 0.6, -hh + 0.6, Math.max(1, w - 1.2), Math.max(1, h - 1.2));
+      const g = layout.gap;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(-hw + g + 0.5, -hh + g + 0.5, Math.max(1, w - (g + 0.5) * 2), Math.max(1, h - (g + 0.5) * 2));
+      return;
+    }
+
+    if (f === "circle") {
+      // White oval/circle badge backdrop
+      ctx.beginPath();
+      ctx.ellipse(0, 0, layout.rx, layout.ry, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+
+      // Clipped circular/oval photo
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(0, 0, layout.irx, layout.iry, 0, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(processedCanvas, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+      ctx.restore();
+
+      // Crisp solid inner ring
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, layout.irx, layout.iry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Delicate dashed outer badge ring
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([3, 2.5]);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, layout.rx, layout.ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      return;
+    }
+
+    if (f === "tape") {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(-hw, -hh, w, h);
+      ctx.drawImage(processedCanvas, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(-hw + 0.5, -hh + 0.5, Math.max(1, w - 1), Math.max(1, h - 1));
+
+      const minSide = Math.min(w, h);
+      const tapeW = clampNum(Math.round(minSide * 0.36), 18, 44);
+      const tapeH = clampNum(Math.round(tapeW * 0.34), 8, 14);
+      drawMaskingTapeStrip(ctx, -hw + tapeW * 0.18, -hh + tapeH * 0.12, -36, tapeW, tapeH);
+      drawMaskingTapeStrip(ctx, hw - tapeW * 0.18, -hh + tapeH * 0.12, 36, tapeW, tapeH);
+      return;
+    }
+
+    if (f === "macWindow") {
+      const { shadow, titleH, ww, wh } = layout;
+      const wx = -hw;
+      const wy = -hh;
+
+      // Crisp 1-bit drop shadow
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(wx + shadow, wy + shadow, ww, wh);
+
+      // White window body
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(wx, wy, ww, wh);
+
+      // Classic horizontal pinstripe titlebar
+      ctx.fillStyle = "#000000";
+      const stripeTop = wy + 3;
+      const stripeBot = wy + titleH - 3;
+      for (let sy = stripeTop; sy <= stripeBot; sy += 2) {
+        ctx.fillRect(wx + 4, sy, Math.max(2, ww - 8), 1);
+      }
+
+      // Close box square cutout on left of titlebar
+      const boxSize = clampNum(titleH - 6, 7, 11);
+      const boxY = wy + Math.round((titleH - boxSize) / 2);
+      const boxX = wx + 6;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(boxX - 2, wy + 2, boxSize + 4, titleH - 4);
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(boxX + 0.5, boxY + 0.5, boxSize - 1, boxSize - 1);
+
+      // Titlebar bottom divider line
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(wx, wy + titleH, ww, 1);
+
+      // Photo inside window body
+      ctx.drawImage(processedCanvas, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+
+      // Crisp outer 1.5px window border
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(wx + 0.75, wy + 0.75, Math.max(1, ww - 1.5), Math.max(1, wh - 1.5));
+      return;
+    }
+
+    ctx.drawImage(processedCanvas, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+  }
+
+  function getProcessedImageCanvas(el, img, targetW, targetH) {
+    const tw = Math.max(4, Math.min(640, Math.round(targetW ?? el.w)));
+    const th = Math.max(4, Math.min(640, Math.round(targetH ?? el.h)));
     const sharpenOn = el.sharpen !== false;
-    const key = `${el.id}|${el.dataUrl.length}|${tw}x${th}|${el.mode}|${el.threshold}|${el.contrast}|${el.invert}|${sharpenOn}`;
+    const curveSig = serializeCurvePoints(el.curvePoints);
+    const edgeSig = `${el.edgeMode || "none"}:${Math.round(Number(el.edgeStrength) || 0)}`;
+    const key = `${el.id}|${el.dataUrl.length}|${tw}x${th}|${el.mode}|${el.threshold}|${el.contrast}|${el.invert}|${sharpenOn}|${curveSig}|${edgeSig}`;
     const existing = processedImageCache.get(key);
     if (existing) return existing;
 
@@ -966,25 +2162,64 @@ const M1Renderer = (() => {
     return res.canvas;
   }
 
-  function renderImageModePreview(dataUrl, tw, th, opts) {
-    const img = loadImageFromDataUrl(dataUrl);
+  function renderImageModePreview(dataUrl, tw, th, opts = {}) {
+    const img = typeof dataUrl === "string" ? loadImageFromDataUrl(dataUrl) : dataUrl;
     if (!img) return null;
-    return processImageToCanvas(img, tw, th, opts);
+
+    const frame = opts.frame || "none";
+    if (frame === "none") {
+      return processImageToCanvas(img, tw, th, opts);
+    }
+
+    const pad = frame === "tape" ? 10 : frame === "macWindow" ? 4 : 2;
+    const innerW = Math.max(12, tw - pad * 2);
+    const innerH = Math.max(12, th - pad * 2);
+    const layout = computeFrameLayout(frame, innerW, innerH);
+    const pw = Math.max(4, Math.round(layout.photoRect.w));
+    const ph = Math.max(4, Math.round(layout.photoRect.h));
+    const processed = processImageToCanvas(img, pw, ph, opts);
+
+    const out = document.createElement("canvas");
+    out.width = tw;
+    out.height = th;
+    const octx = out.getContext("2d", { willReadFrequently: true });
+    octx.fillStyle = "#ffffff";
+    octx.fillRect(0, 0, tw, th);
+    octx.save();
+    octx.translate(tw / 2, th / 2);
+    drawFramedImage(octx, processed.canvas, innerW, innerH, frame);
+    octx.restore();
+
+    const imgData = octx.getImageData(0, 0, tw, th);
+    const d = imgData.data;
+    const total = tw * th;
+    let blackCount = 0;
+    for (let i = 0; i < total; i++) {
+      const idx = i * 4;
+      const b = d[idx] * 0.299 + d[idx + 1] * 0.587 + d[idx + 2] * 0.114 < 128 ? 1 : 0;
+      if (b) blackCount++;
+      const v = b ? 0 : 255;
+      d[idx] = d[idx + 1] = d[idx + 2] = v;
+      d[idx + 3] = 255;
+    }
+    octx.putImageData(imgData, 0, 0);
+    return { canvas: out, inkRatio: blackCount / total };
   }
 
   function renderImageToBuffer(monoBits, widthDots, heightDots, el, onAsyncLoad, previewCtx) {
     const img = loadImageFromDataUrl(el.dataUrl, onAsyncLoad);
     if (!img) return;
 
-    const region = clampedBounds(el, widthDots, heightDots, 6);
+    const frame = el.frame || "none";
+    const layout = computeFrameLayout(frame, el.w, el.h);
+    const region = clampedBounds(el, widthDots, heightDots, layout.padNeeded);
     if (region.bw <= 0 || region.bh <= 0) return;
 
-    const processed = getProcessedImageCanvas(el, img);
+    const processed = getProcessedImageCanvas(el, img, layout.photoRect.w, layout.photoRect.h);
     maskCtx.clearRect(region.x0, region.y0, region.bw, region.bh);
     maskCtx.save();
     applyElementTransform(maskCtx, el);
-    maskCtx.imageSmoothingEnabled = false;
-    maskCtx.drawImage(processed, -el.w / 2, -el.h / 2, el.w, el.h);
+    drawFramedImage(maskCtx, processed, el.w, el.h, frame);
     maskCtx.restore();
 
     if (previewCtx) {
@@ -1002,7 +2237,8 @@ const M1Renderer = (() => {
         const idx = (mRow + rx) * 4;
         if (d[idx + 3] < 128) continue;
         const px = region.x0 + rx;
-        monoBits[rowOffset + px] = d[idx] < 128 ? 1 : 0;
+        const luma = d[idx] * 0.299 + d[idx + 1] * 0.587 + d[idx + 2] * 0.114;
+        monoBits[rowOffset + px] = luma < 128 ? 1 : 0;
       }
     }
   }
@@ -1166,9 +2402,127 @@ const M1Renderer = (() => {
     }
   }
 
+  /**
+   * Physically grounded 203 DPI thermal paper & hardware concentration (35..95) simulation.
+   * Renders warm off-white thermal sticker paper (#fcfbf8), continuous ink density,
+   * low-density isolated-dot preheat fade, and high-density directional thermal bloom.
+   */
+  function renderThermalPaperPreview(monoBits, widthDots, heightDots, concentration = 75) {
+    const conc = clampNum(Math.round(Number(concentration) || 75), 35, 95);
+    const out = new Uint8ClampedArray(widthDots * heightDots * 4);
+
+    // Warm matte thermal sticker paper (#fcfbf8)
+    const PR = 252;
+    const PG = 251;
+    const PB = 248;
+
+    // Continuous piecewise ink darkness anchors:
+    // 35 -> (92,92,98), 50 -> (56,56,62), 75 -> (24,24,28), 95 -> (8,8,10)
+    let inkR, inkG, inkB;
+    if (conc <= 50) {
+      const t = (conc - 35) / 15;
+      inkR = 92 + (56 - 92) * t;
+      inkG = 92 + (56 - 92) * t;
+      inkB = 98 + (62 - 98) * t;
+    } else if (conc <= 75) {
+      const t = (conc - 50) / 25;
+      inkR = 56 + (24 - 56) * t;
+      inkG = 56 + (24 - 56) * t;
+      inkB = 62 + (28 - 62) * t;
+    } else {
+      const t = (conc - 75) / 20;
+      inkR = 24 + (8 - 24) * t;
+      inkG = 24 + (8 - 24) * t;
+      inkB = 28 + (10 - 28) * t;
+    }
+
+    // Low-density isolated-dot heat-history factor (strongest at 35, vanishes by 65)
+    const lowFadeFactor = conc < 65 ? ((65 - conc) / 30) * 0.34 : 0;
+
+    // High-density dot bloom / thermal heat bleed into adjacent white pixels
+    let bloomStrength = 0;
+    if (conc > 55 && conc <= 75) {
+      bloomStrength = ((conc - 55) / 20) * 0.08;
+    } else if (conc > 75) {
+      bloomStrength = 0.08 + ((conc - 75) / 20) * 0.34;
+    }
+
+    for (let y = 0; y < heightDots; y++) {
+      const row = y * widthDots;
+      const hasUp = y > 0;
+      const hasDown = y + 1 < heightDots;
+      const rowUp = row - widthDots;
+      const rowDown = row + widthDots;
+
+      for (let x = 0; x < widthDots; x++) {
+        const i = row + x;
+        const idx = i * 4;
+        const bit = monoBits[i];
+        const hasLeft = x > 0;
+        const hasRight = x + 1 < widthDots;
+
+        if (bit) {
+          if (lowFadeFactor > 0) {
+            const nUp = hasUp ? monoBits[rowUp + x] : 0;
+            const nDown = hasDown ? monoBits[rowDown + x] : 0;
+            const nLeft = hasLeft ? monoBits[i - 1] : 0;
+            const nRight = hasRight ? monoBits[i + 1] : 0;
+            const cardinal = nUp + nDown + nLeft + nRight;
+            const heatRatio = Math.min(1, cardinal * 0.22 + nUp * 0.14);
+            const fade = lowFadeFactor * (1 - heatRatio);
+            out[idx] = Math.round(inkR + (PR - inkR) * fade);
+            out[idx + 1] = Math.round(inkG + (PG - inkG) * fade);
+            out[idx + 2] = Math.round(inkB + (PB - inkB) * fade);
+          } else {
+            out[idx] = Math.round(inkR);
+            out[idx + 1] = Math.round(inkG);
+            out[idx + 2] = Math.round(inkB);
+          }
+          out[idx + 3] = 255;
+        } else {
+          if (bloomStrength > 0) {
+            const nUp = hasUp ? monoBits[rowUp + x] : 0;
+            const nDown = hasDown ? monoBits[rowDown + x] : 0;
+            const nLeft = hasLeft ? monoBits[i - 1] : 0;
+            const nRight = hasRight ? monoBits[i + 1] : 0;
+            const nTL = hasUp && hasLeft ? monoBits[rowUp + x - 1] : 0;
+            const nTR = hasUp && hasRight ? monoBits[rowUp + x + 1] : 0;
+            const nBL = hasDown && hasLeft ? monoBits[rowDown + x - 1] : 0;
+            const nBR = hasDown && hasRight ? monoBits[rowDown + x + 1] : 0;
+
+            // Thermal printhead retains extra trailing heat along feed axis (nUp)
+            const heatSum = nUp * 1.35 + nDown * 0.85 + nLeft + nRight + (nTL + nTR + nBL + nBR) * 0.35;
+            if (heatSum > 0) {
+              const bleed = Math.min(0.72, (heatSum / 4.2) * bloomStrength);
+              out[idx] = Math.round(PR + (inkR - PR) * bleed);
+              out[idx + 1] = Math.round(PG + (inkG - PG) * bleed);
+              out[idx + 2] = Math.round(PB + (inkB - PB) * bleed);
+              out[idx + 3] = 255;
+              continue;
+            }
+          }
+          out[idx] = PR;
+          out[idx + 1] = PG;
+          out[idx + 2] = PB;
+          out[idx + 3] = 255;
+        }
+      }
+    }
+
+    return out;
+  }
+
   function renderDocument(doc, options = {}) {
     const { targetCanvas = null, thermalPreview = true, onAsyncImageLoad = null } = options;
+    const previewMode =
+      options.previewMode === "paper" || options.previewMode === "dots" || options.previewMode === "smooth"
+        ? options.previewMode
+        : thermalPreview === false
+          ? "smooth"
+          : "dots";
+
     const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
+    const concentration = clampNum(Math.round(Number(doc.concentration) || 75), 35, 95);
 
     const canvas = targetCanvas || document.createElement("canvas");
     if (canvas.width !== widthDots) canvas.width = widthDots;
@@ -1180,7 +2534,7 @@ const M1Renderer = (() => {
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, widthDots, heightDots);
 
-    const previewCtx = thermalPreview ? null : ctx;
+    const previewCtx = previewMode === "smooth" ? ctx : null;
     const threshold = doc.threshold ?? 170;
     const monoBits = new Uint8Array(widthDots * heightDots);
 
@@ -1199,7 +2553,7 @@ const M1Renderer = (() => {
       }
     }
 
-    // 3. Build exact 0/255 RGBA buffer for M1Raster.rasterize & thermal preview
+    // 3. Build exact 0/255 RGBA buffer for M1Raster.rasterize (100% unchanged regardless of previewMode)
     const monoRgba = new Uint8ClampedArray(widthDots * heightDots * 4);
     let blackDots = 0;
     for (let i = 0; i < monoBits.length; i++) {
@@ -1215,7 +2569,12 @@ const M1Renderer = (() => {
 
     const raster = M1Raster.rasterize(monoRgba, widthDots, heightDots);
 
-    if (thermalPreview) {
+    if (previewMode === "paper") {
+      const paperRgba = renderThermalPaperPreview(monoBits, widthDots, heightDots, concentration);
+      const outImg = ctx.createImageData(widthDots, heightDots);
+      outImg.data.set(paperRgba);
+      ctx.putImageData(outImg, 0, 0);
+    } else if (previewMode === "dots") {
       const outImg = ctx.createImageData(widthDots, heightDots);
       outImg.data.set(monoRgba);
       ctx.putImageData(outImg, 0, 0);
@@ -1224,6 +2583,10 @@ const M1Renderer = (() => {
     return {
       canvas,
       raster,
+      monoBits,
+      monoRgba,
+      previewMode,
+      concentration,
       widthDots,
       heightDots,
       blackDots,
@@ -1253,7 +2616,7 @@ const M1Renderer = (() => {
           tone: "mid",
         }),
         M1Templates.createTextElement({
-          text: `汉印 M1\n蓝牙打印测试\n${paper.widthMm}×${paper.heightMm} mm`,
+          text: `TPrint\n打印测试\n${paper.widthMm}×${paper.heightMm} mm`,
           cx: widthDots / 2,
           cy: heightDots / 2,
           w: widthDots - 28,
@@ -1264,16 +2627,35 @@ const M1Renderer = (() => {
         }),
       ],
     };
-    return renderDocument(testDoc, { thermalPreview: true });
+    return renderDocument(testDoc, { previewMode: "dots" });
   }
 
   return {
     FONT_STACKS,
     TONE_PREVIEW_HEX,
+    TONE_TO_SHADE,
+    TEXT_DITHER_MODES,
     IMAGE_MODES,
+    EDGE_MODES,
+    FRAME_CATALOG,
+    DEFAULT_CURVE_POINTS,
+    CURVE_PRESETS,
+    CURVE_PRESET_LIST,
+    shadeToTone,
+    normalizeCurvePoints,
+    isIdentityCurve,
+    buildCurveLut,
+    computeImageHistogram,
+    applyEdgeFilter,
+    hasColorEmoji,
+    splitGraphemes,
+    computeFrameLayout,
+    drawFramedImage,
+    renderThermalPaperPreview,
     sampleToneBit,
     registerImage,
     renderImageModePreview,
+    renderAlgorithmPreview: renderImageModePreview,
     localToWorld,
     worldToLocal,
     getElementCorners,

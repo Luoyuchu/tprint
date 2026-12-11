@@ -12,6 +12,156 @@
   const DEFAULT_CALIBRATION = { alignMode: "right", offsetXMm: 0, offsetYMm: 0 };
   const SAFE_BOTTOM_DOTS = 18; // ~2.25 mm bottom die-cut clip margin after 1D 66 C0 03
 
+  // Unified crisp 14px SVG icons for dynamic lists (layers, custom templates)
+  const SVG_ICONS = {
+    text: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6V4h14v2"/><path d="M12 4v16"/><path d="M9 20h6"/></svg>',
+    image: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.4"/><path d="M21 15.5l-5-4.5-6 6"/></svg>',
+    shape: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="3"/></svg>',
+    up: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg>',
+    down: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
+    eye: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.8-6 10-6 10 6 10 6-3.8 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.6"/></svg>',
+    eyeOff: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6a2.5 2.5 0 0 0 3.5 3.5"/><path d="M6.4 6.7C4 8.2 2 12 2 12s3.8 6 10 6c1.9 0 3.6-.5 5-1.3"/><path d="M14.2 6.3A10.7 10.7 0 0 1 22 12s-1.2 2-3.2 3.6"/></svg>',
+    del: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    download: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M8 11l4 4 4-4"/><path d="M4 19h16"/></svg>',
+  };
+
+  // Creative Stickers & Emoji catalog
+  const STICKER_CATEGORIES = {
+    emoji: {
+      isEmoji: true,
+      items: ["🌸", "🐱", "✨", "🍓", "🎨", "🌙", "☕", "🎵", "🔥", "💫"],
+    },
+    deco: {
+      isEmoji: false,
+      items: ["✦", "❖", "✿", "❋", "〰", "✂", "★", "♡"],
+    },
+    journal: {
+      isEmoji: false,
+      items: ["✉", "☎", "⚡", "⌘", "✎", "✿"],
+    },
+  };
+
+  // Miniature layout SVG thumbnails for Creative & Label Templates
+  const TEMPLATE_THUMBS = {
+    polaroid: `<svg viewBox="0 0 64 42" fill="none" aria-hidden="true">
+      <g transform="translate(8 4) rotate(-5 14 17)">
+        <rect x="2" y="2" width="24" height="30" rx="1.5" fill="#fff" stroke="currentColor" stroke-width="1.5"/>
+        <rect x="5" y="5" width="18" height="18" fill="currentColor" opacity="0.16" stroke="currentColor" stroke-width="1"/>
+        <circle cx="11" cy="11" r="2.2" fill="currentColor" opacity="0.55"/>
+        <path d="M5 20l5-5 4 4 3-3 6 5" stroke="currentColor" stroke-width="1.1"/>
+      </g>
+      <path d="M39 13h16M39 19h12M39 27h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+      <circle cx="54" cy="9" r="1.6" fill="#FF6B8E"/>
+    </svg>`,
+    stamp: `<svg viewBox="0 0 64 42" fill="none" aria-hidden="true">
+      <rect x="6" y="5" width="52" height="32" rx="2" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.5 2"/>
+      <rect x="11" y="9" width="20" height="24" rx="1" fill="currentColor" opacity="0.14" stroke="currentColor" stroke-width="1.2"/>
+      <path d="M36 14h16M36 20h12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+      <path d="M35 28q4-2.5 8 0t8 0" stroke="#FF6B8E" stroke-width="1.4" stroke-linecap="round"/>
+    </svg>`,
+    macWindow: `<svg viewBox="0 0 64 42" fill="none" aria-hidden="true">
+      <rect x="10" y="8" width="46" height="28" rx="1.5" fill="currentColor" opacity="0.18"/>
+      <rect x="8" y="6" width="46" height="28" rx="1.5" fill="#fff" stroke="currentColor" stroke-width="1.5"/>
+      <path d="M8 13h46" stroke="currentColor" stroke-width="1.3"/>
+      <rect x="11" y="8.2" width="3.5" height="3" stroke="currentColor" stroke-width="1"/>
+      <path d="M18 9.7h32" stroke="currentColor" stroke-width="1" stroke-dasharray="1.5 1.5"/>
+      <path d="M14 20h18M14 26h26" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+    </svg>`,
+    badge: `<svg viewBox="0 0 64 42" fill="none" aria-hidden="true">
+      <g transform="rotate(-7 32 18)">
+        <rect x="11" y="10" width="42" height="14" rx="3.5" fill="currentColor"/>
+        <path d="M18 17h28" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>
+      </g>
+      <path d="M16 33h32" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity="0.55"/>
+    </svg>`,
+    grayscale: `<svg viewBox="0 0 64 42" fill="none" aria-hidden="true">
+      <rect x="8" y="7" width="9" height="8" rx="1.5" fill="currentColor"/>
+      <rect x="18" y="7" width="9" height="8" rx="1.5" fill="currentColor" opacity="0.72"/>
+      <rect x="28" y="7" width="9" height="8" rx="1.5" fill="currentColor" opacity="0.48"/>
+      <rect x="38" y="7" width="9" height="8" rx="1.5" fill="currentColor" opacity="0.28"/>
+      <rect x="48" y="7" width="8" height="8" rx="1.5" fill="currentColor" opacity="0.14"/>
+      <rect x="8" y="19" width="48" height="9" rx="2.5" stroke="currentColor" stroke-width="1.3"/>
+      <path d="M16 23.5h32M19 34h26" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.75"/>
+    </svg>`,
+    collage: `<svg viewBox="0 0 64 42" fill="none" aria-hidden="true">
+      <rect x="9" y="8" width="28" height="27" rx="1.5" fill="currentColor" opacity="0.14" stroke="currentColor" stroke-width="1.3"/>
+      <path d="M6 12l8-6M32 6l8 6" stroke="#FF6B8E" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M48 10v16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      <rect x="42" y="29" width="13" height="6" rx="1.5" stroke="currentColor" stroke-width="1.2"/>
+    </svg>`,
+    blank: `<svg viewBox="0 0 64 42" fill="none" aria-hidden="true">
+      <rect x="8" y="6" width="48" height="30" rx="3" stroke="currentColor" stroke-width="1.3" stroke-dasharray="3 2.5" opacity="0.45"/>
+      <path d="M22 18h20M26 24h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>`,
+    grid2x3: `<svg viewBox="0 0 64 42" fill="none" aria-hidden="true">
+      <rect x="7" y="6" width="50" height="30" rx="2.5" stroke="currentColor" stroke-width="1.3"/>
+      <path d="M7 21h50M23.7 6v30M40.3 6v30" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2.5 2"/>
+    </svg>`,
+    grid2x2: `<svg viewBox="0 0 64 42" fill="none" aria-hidden="true">
+      <rect x="7" y="6" width="50" height="30" rx="2.5" stroke="currentColor" stroke-width="1.3"/>
+      <path d="M7 21h50M32 6v30" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2.5 2"/>
+    </svg>`,
+    grid3x3: `<svg viewBox="0 0 64 42" fill="none" aria-hidden="true">
+      <rect x="7" y="6" width="50" height="30" rx="2.5" stroke="currentColor" stroke-width="1.3"/>
+      <path d="M7 16h50M7 26h50M23.7 6v30M40.3 6v30" stroke="currentColor" stroke-width="1.1" stroke-dasharray="2 2"/>
+    </svg>`,
+    strips4: `<svg viewBox="0 0 64 42" fill="none" aria-hidden="true">
+      <rect x="7" y="6" width="50" height="30" rx="2.5" stroke="currentColor" stroke-width="1.3"/>
+      <path d="M7 13.5h50M7 21h50M7 28.5h50" stroke="currentColor" stroke-width="1.1" stroke-dasharray="2.5 2"/>
+    </svg>`,
+    cable: `<svg viewBox="0 0 64 42" fill="none" aria-hidden="true">
+      <rect x="8" y="6" width="48" height="30" rx="2.5" stroke="currentColor" stroke-width="1.4"/>
+      <path d="M8 21h48" stroke="#FF6B8E" stroke-width="1.4" stroke-dasharray="3 2"/>
+      <path d="M20 13.5h24M20 28.5h24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    </svg>`,
+    storage: `<svg viewBox="0 0 64 42" fill="none" aria-hidden="true">
+      <rect x="7" y="6" width="50" height="30" rx="3.5" stroke="currentColor" stroke-width="1.4"/>
+      <rect x="12" y="10" width="40" height="7" rx="2" fill="currentColor"/>
+      <path d="M16 23h32M22 30h20" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+    </svg>`,
+  };
+
+  // Visual SVG icons for the 8 Photo Frame templates
+  const FRAME_ICONS = {
+    none: `<svg class="frame-icon" viewBox="0 0 28 22" fill="none" aria-hidden="true">
+      <rect x="4" y="3" width="20" height="16" rx="2" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.5 2"/>
+      <path d="M8 15l4-4 3 3 2-2 3 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.5"/>
+    </svg>`,
+    polaroid: `<svg class="frame-icon" viewBox="0 0 28 22" fill="none" aria-hidden="true">
+      <rect x="6" y="2" width="16" height="18" rx="1.5" stroke="currentColor" stroke-width="1.5"/>
+      <rect x="8.5" y="4.5" width="11" height="10" fill="currentColor" opacity="0.18" stroke="currentColor" stroke-width="1"/>
+    </svg>`,
+    stamp: `<svg class="frame-icon" viewBox="0 0 28 22" fill="none" aria-hidden="true">
+      <rect x="4" y="3" width="20" height="16" rx="1.5" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 1.8"/>
+      <rect x="7.5" y="6" width="13" height="10" fill="currentColor" opacity="0.18" stroke="currentColor" stroke-width="1"/>
+    </svg>`,
+    film: `<svg class="frame-icon" viewBox="0 0 28 22" fill="none" aria-hidden="true">
+      <rect x="3" y="3" width="22" height="16" rx="1.5" fill="currentColor"/>
+      <rect x="6" y="7" width="16" height="8" fill="#fff"/>
+      <path d="M5.5 5h2m3.5 0h2m3.5 0h2m3.5 0h1M5.5 17h2m3.5 0h2m3.5 0h2m3.5 0h1" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/>
+    </svg>`,
+    double: `<svg class="frame-icon" viewBox="0 0 28 22" fill="none" aria-hidden="true">
+      <rect x="3.5" y="2.5" width="21" height="17" rx="1" stroke="currentColor" stroke-width="1.4"/>
+      <rect x="6.5" y="5.5" width="15" height="11" rx="0.5" stroke="currentColor" stroke-width="1.1"/>
+      <rect x="8.5" y="7.5" width="11" height="7" fill="currentColor" opacity="0.16"/>
+    </svg>`,
+    circle: `<svg class="frame-icon" viewBox="0 0 28 22" fill="none" aria-hidden="true">
+      <circle cx="14" cy="11" r="8.5" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2.2 1.8"/>
+      <circle cx="14" cy="11" r="6" fill="currentColor" opacity="0.18" stroke="currentColor" stroke-width="1.2"/>
+    </svg>`,
+    tape: `<svg class="frame-icon" viewBox="0 0 28 22" fill="none" aria-hidden="true">
+      <rect x="6" y="5" width="16" height="14" rx="1" fill="currentColor" opacity="0.14" stroke="currentColor" stroke-width="1.3"/>
+      <path d="M4 7.5l5.5-4.5M18.5 3l5.5 4.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+    </svg>`,
+    macWindow: `<svg class="frame-icon" viewBox="0 0 28 22" fill="none" aria-hidden="true">
+      <rect x="5.5" y="4.5" width="19" height="15" rx="1" fill="currentColor" opacity="0.25"/>
+      <rect x="4" y="3" width="19" height="15" rx="1" fill="#fff" stroke="currentColor" stroke-width="1.4"/>
+      <path d="M4 7.5h19" stroke="currentColor" stroke-width="1.2"/>
+      <rect x="6" y="4.5" width="2.2" height="1.8" stroke="currentColor" stroke-width="0.9"/>
+      <rect x="6.5" y="9.5" width="14" height="6.5" fill="currentColor" opacity="0.16"/>
+    </svg>`,
+  };
+
   // DOM References
   const connectButton = $("connect");
   const printButton = $("print");
@@ -105,18 +255,20 @@
 
   let calibration = loadCalibration();
   let safeZoneEnabled = loadSafeZoneEnabled();
-  let doc = M1Templates.loadLastDoc() || M1Templates.buildFreeDoc(40, 30, "汉印 M1\n拖拽 · 缩放 · 倾斜");
+  let doc = M1Templates.loadLastDoc() || M1Templates.buildFreeDoc(40, 30);
   let selectedId = doc.elements[0]?.id || null;
   let hoveredId = null;
   let customTemplates = M1Templates.loadCustomTemplates();
   let lastRenderResult = null;
-  let thermalPreview = true;
+  let previewMode = "paper"; // paper | dots | smooth
   let snapEnabled = true;
   let autoFitZoom = true;
   let zoom = 2;
   let snapGuides = [];
   let replacingImageId = null;
   let inlineEditingId = null;
+  let activeStickerCategory = "emoji";
+  let stickerCascadeStep = 0;
 
   // Undo / Redo history
   const undoStack = [];
@@ -125,7 +277,7 @@
   let pendingHistoryTimer = null;
   let pendingHistoryBefore = null;
 
-  // Active pointer interaction
+  // Active pointer interaction on canvas
   let interaction = null;
 
   // --- Helpers ---
@@ -218,7 +370,7 @@
   function updatePrinterControls() {
     const connected = Boolean(printer?.gatt.connected && transmitter);
     connectButton.disabled = bleBusy || !navigator.bluetooth;
-    connectButton.textContent = connected ? "断开连接" : "连接打印机";
+    connectButton.textContent = connected ? "断开" : "连接";
     printButton.disabled = bleBusy || !connected || !lastRenderResult || lastRenderResult.isEmpty;
     testButton.disabled = bleBusy || !connected || !heightInput.checkValidity();
   }
@@ -274,7 +426,7 @@
   function onDisconnected(event) {
     if (event.currentTarget !== printer) return;
     resetBleState();
-    if (!bleBusy) report("蓝牙已断开");
+    if (!bleBusy) report("已断开");
     updatePrinterControls();
   }
 
@@ -432,8 +584,8 @@
 
   function connectedStatusText() {
     const name = printer?.name || "M1";
-    const parts = [`已连接 ${name}`];
-    if (Number.isFinite(printerBattery)) parts.push(`电量 ${printerBattery}%`);
+    const parts = [name];
+    if (Number.isFinite(printerBattery)) parts.push(`${printerBattery}%`);
     if (Number.isFinite(printerTempC) && printerTempC > 0 && printerTempC < 95) {
       parts.push(`${printerTempC}°C`);
     }
@@ -444,14 +596,14 @@
     if (printer?.gatt.connected) {
       printer.gatt.disconnect();
       resetBleState();
-      report("蓝牙已断开");
+      report("已断开");
       updatePrinterControls();
       return;
     }
 
     bleBusy = true;
     updatePrinterControls();
-    report("请在 Chrome 蓝牙列表中选择 M1...");
+    report("选择蓝牙设备...");
     try {
       const chosen = await navigator.bluetooth.requestDevice({
         filters: [{ namePrefix: "M1-" }],
@@ -464,12 +616,10 @@
       const service = await server.getPrimaryService(SERVICE_ID);
       transmitter = await service.getCharacteristic(TX_ID);
       if (!transmitter.properties.write && !transmitter.properties.writeWithoutResponse) {
-        throw new Error("该设备没有 M1 所需的蓝牙写入通道。");
+        throw new Error("设备缺少写入通道");
       }
 
       // Subscribe to FF03 flow control FIRST (attach listener BEFORE startNotifications!)
-      // On warm reconnects M1 may omit initial 01 04 / 02 aa 00, so default to 4 credits / 170 B
-      // and never block waiting for the burst.
       try {
         flowControl = await service.getCharacteristic(FLOW_ID);
         flowMaxCredits = 4;
@@ -493,7 +643,6 @@
         receiver.addEventListener("characteristicvaluechanged", onRxNotify);
         await receiver.startNotifications();
 
-        // Prefer 1B 12 73 full status (battery + concentration + tempC); fallback to 1D getv/getc
         const rawStatus = await queryPrinter(M1Raster.cmdGetStatus(), 500);
         const parsed = M1Raster.parseStatus(rawStatus);
         if (parsed) {
@@ -520,7 +669,7 @@
       printer?.gatt.disconnect();
       resetBleState();
       if (error.name === "NotFoundError") {
-        report("未选择打印机，请确认 M1 已开机并断开手机汉码。");
+        report("未选择设备");
       } else {
         report(`连接失败：${error.message}`, "error");
       }
@@ -553,7 +702,6 @@
         } catch (err) {
           if (flowEnabled) flowCredits = Math.min(flowMaxCredits, flowCredits + 1);
           if (!printer?.gatt.connected) throw err;
-          // Graceful fallback if host MTU rejects oversized WriteWithoutResponse
           useFastNoResp = false;
           chunkSize = Math.min(chunkSize, 168);
           continue;
@@ -572,7 +720,6 @@
         } catch (err) {
           if (flowEnabled) flowCredits = Math.min(flowMaxCredits, flowCredits + 1);
           if (!printer?.gatt.connected || chunkSize <= 20) throw err;
-          // Last-resort ATT minimum MTU fallback (20 B)
           chunkSize = 20;
           continue;
         }
@@ -582,7 +729,7 @@
       if (offset >= total || now - lastReportAt >= 120) {
         lastReportAt = now;
         const pct = Math.min(100, Math.round((offset / total) * 100));
-        report(`${prefix}高速发送 ${pct}%`, "connected");
+        report(`${prefix}发送 ${pct}%`, "connected");
       }
     }
   }
@@ -599,9 +746,9 @@
     try {
       const result = isTest
         ? M1Renderer.renderTestLabel(doc.paper)
-        : M1Renderer.renderDocument(doc, { thermalPreview: true });
+        : M1Renderer.renderDocument(doc, { previewMode: "dots" });
       if (!result || result.isEmpty) {
-        report("标签为空白，没有可打印内容。", "error");
+        report("空白画布", "error");
         return;
       }
 
@@ -614,21 +761,23 @@
         }
       }
 
-      // Pack exact 0/255 thermal preview canvas into calibrated 384-dot (48 B/row) stream
-      const rgba = result.canvas
-        .getContext("2d", { willReadFrequently: true })
-        .getImageData(0, 0, result.widthDots, result.heightDots).data;
+      // Pack exact 0/255 monoRgba buffer into calibrated 384-dot (48 B/row) stream
+      const rgba =
+        result.monoRgba ||
+        result.canvas
+          .getContext("2d", { willReadFrequently: true })
+          .getImageData(0, 0, result.widthDots, result.heightDots).data;
       const calibratedRaster = M1Raster.rasterize(rgba, result.widthDots, result.heightDots, calibration);
       const commands = M1Raster.printCommands(calibratedRaster);
       const streamBytes = M1Raster.concatCommands(commands);
 
       for (let copy = 1; copy <= copies; copy++) {
-        const prefix = copies > 1 ? `第 ${copy}/${copies} 张 · ` : "";
+        const prefix = copies > 1 ? `${copy}/${copies} · ` : "";
         const finishBarrier = createFinishBarrier();
         try {
-          report(`${prefix}准备发送 (${(streamBytes.length / 1024).toFixed(1)} KB)`, "connected");
+          report(`${prefix}发送 (${(streamBytes.length / 1024).toFixed(1)} KB)`, "connected");
           await sendPrintStream(streamBytes, prefix);
-          report(copy < copies ? `第 ${copy}/${copies} 张打印中，等待走纸完成...` : "打印出纸中...", "connected");
+          report(copy < copies ? `${copy}/${copies} 走纸中...` : "出纸中...", "connected");
           await finishBarrier.wait(5000);
         } finally {
           finishBarrier.cancel();
@@ -645,13 +794,13 @@
       }
 
       report(
-        copies > 1 ? `已打印 ${copies} 张 · ${connectedStatusText()}` : `打印完成 · ${connectedStatusText()}`,
+        copies > 1 ? `完成 ${copies} 张 · ${connectedStatusText()}` : `完成 · ${connectedStatusText()}`,
         "connected"
       );
     } catch (error) {
       printer?.gatt.disconnect();
       resetBleState();
-      report(`发送中断，请重启打印机后重连：${error.message}`, "error");
+      report(`中断：${error.message}`, "error");
     } finally {
       bleBusy = false;
       renderCanvasOnly();
@@ -764,19 +913,19 @@
   function renderCanvasOnly() {
     try {
       if (!heightInput.checkValidity()) {
-        throw new Error("纸高应为 20 至 80 毫米。");
+        throw new Error("纸高需为 20–80 mm");
       }
       lastRenderResult = M1Renderer.renderDocument(doc, {
         targetCanvas: labelCanvas,
-        thermalPreview,
+        previewMode,
         onAsyncImageLoad: () => renderCanvasOnly(),
       });
       previewError.hidden = true;
 
       const { widthMm, heightMm, widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
       const pct = (lastRenderResult.inkRatio * 100).toFixed(1);
-      const printableNote = widthMm === 50 ? " (有效宽 48 mm)" : "";
-      canvasStats.textContent = `${widthMm} × ${heightMm} mm${printableNote} · ${widthDots}×${heightDots} px · 墨点 ${pct}%`;
+      const printableNote = widthMm === 50 ? " (48mm)" : "";
+      canvasStats.textContent = `${widthMm}×${heightMm} mm${printableNote} · ${widthDots}×${heightDots} · 墨点 ${pct}%`;
     } catch (error) {
       lastRenderResult = null;
       previewError.textContent = error.message;
@@ -853,7 +1002,7 @@
         "font-weight": 600,
         fill: "rgba(212, 46, 98, 0.75)",
       });
-      labelNode.textContent = dispW >= 210 ? "底部 ~2.2mm 裁切安全线" : "安全线";
+      labelNode.textContent = dispW >= 210 ? "底部 ~2.2mm 安全线" : "安全线";
       overlaySvg.appendChild(labelNode);
     }
 
@@ -940,7 +1089,6 @@
       })
     );
 
-    // Build handles
     const handleSpecs = [
       { key: "nw", pt: c.nw, cls: "handle-dot" },
       { key: "ne", pt: c.ne, cls: "handle-dot" },
@@ -961,7 +1109,7 @@
       if (h.key === "e" || h.key === "w" || h.key === "n" || h.key === "s") {
         div.style.transform = `rotate(${sel.rotation || 0}deg)`;
       }
-      div.title = ["nw", "ne", "se", "sw"].includes(h.key) ? "拖拽等比缩放" : "拖拽调整宽/高";
+      div.title = ["nw", "ne", "se", "sw"].includes(h.key) ? "等比缩放" : "调整尺寸";
       handlesLayer.appendChild(div);
     }
 
@@ -970,7 +1118,7 @@
     rotHandle.dataset.handle = "rotate";
     rotHandle.style.left = `${rotPt.x}px`;
     rotHandle.style.top = `${rotPt.y}px`;
-    rotHandle.title = "拖拽旋转角度（按住 Shift 按 15° 吸附）";
+    rotHandle.title = "旋转 (Shift 按 15° 吸附)";
     handlesLayer.appendChild(rotHandle);
   }
 
@@ -1193,7 +1341,7 @@
       }
       el.rotation = Math.round(deg);
       interaction.changed = true;
-      showHud(`旋转 ${el.rotation}°`, el.cx, el.cy - el.h / 2 - 12);
+      showHud(`${el.rotation}°`, el.cx, el.cy - el.h / 2 - 12);
       renderCanvasOnly();
       syncTransformInputsOnly(el);
     } else if (interaction.mode === "resize") {
@@ -1233,7 +1381,6 @@
         }
       }
 
-      // Compute shifted local center so the opposite anchor point stays pinned in world coordinates
       const localCenterX = signX !== 0 ? anchor.lx + (signX * newW) / 2 : 0;
       const localCenterY = signY !== 0 ? anchor.ly + (signY * newH) / 2 : 0;
       const newWorldCenter = M1Renderer.localToWorld(orig, localCenterX, localCenterY);
@@ -1350,7 +1497,6 @@
       if (doc.grid.enabled) {
         reflowGridElements(doc);
       }
-      // Keep free elements inside visible paper proportionally
       const sx = next.widthDots / prev.widthDots;
       const sy = next.heightDots / prev.heightDots;
       for (const el of doc.elements) {
@@ -1379,6 +1525,55 @@
       widthSelect.value = String(w);
       heightInput.value = String(h);
       applyPaperSize(w, h);
+    });
+  });
+
+  // --- Stickers & Emoji Picker ---
+
+  function renderStickerGrid() {
+    const grid = $("sticker-grid");
+    const spec = STICKER_CATEGORIES[activeStickerCategory] || STICKER_CATEGORIES.emoji;
+    grid.innerHTML = "";
+    for (const sym of spec.items) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "sticker-btn";
+      if (spec.isEmoji) btn.classList.add("is-emoji");
+      btn.textContent = sym;
+      btn.title = `添加 ${sym}`;
+      btn.addEventListener("click", () => {
+        const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
+        const step = stickerCascadeStep % 5;
+        stickerCascadeStep++;
+        const offsetX = (step - 2) * 14;
+        const offsetY = ((step % 3) - 1) * 10;
+        const size = spec.isEmoji ? 44 : 34;
+        const box = spec.isEmoji ? 60 : 48;
+        addTextElement(sym, {
+          cx: M1Templates.clamp(Math.round(widthDots / 2 + offsetX), 20, widthDots - 20),
+          cy: M1Templates.clamp(Math.round(heightDots / 2 + offsetY), 20, heightDots - 20),
+          w: box,
+          h: box,
+          fontSize: size,
+          shade: 100,
+          tone: "black",
+          dither: "atkinson",
+          padding: 2,
+        });
+      });
+      grid.appendChild(btn);
+    }
+  }
+
+  document.querySelectorAll("#sticker-tabs button[data-cat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeStickerCategory = btn.dataset.cat;
+      document.querySelectorAll("#sticker-tabs button[data-cat]").forEach((b) => {
+        const active = b.dataset.cat === activeStickerCategory;
+        b.classList.toggle("is-active", active);
+        b.setAttribute("aria-selected", String(active));
+      });
+      renderStickerGrid();
     });
   });
 
@@ -1419,7 +1614,6 @@
 
   function applyGridLayout(rows, cols) {
     if (rows === 0 || cols === 0) {
-      // Switch to free layout (disable cut grid lines, keep elements editable)
       commitChange(() => {
         doc.grid.enabled = false;
         for (const el of doc.elements) {
@@ -1431,15 +1625,12 @@
 
     commitChange(() => {
       const wasGrid = Boolean(doc.grid.enabled);
-      // Collect existing texts in order so resizing grid preserves user content
       const existingCellEls = doc.elements
         .filter((e) => e.type === "text" && e.cell)
         .sort((a, b) => a.cell.row * 100 + a.cell.col - (b.cell.row * 100 + b.cell.col));
       const freeEls = doc.elements.filter((e) => !e.cell);
 
       let existingTexts = existingCellEls.map((e) => e.text);
-      // Only preserve extra free overlays (e.g. logos) when resizing an already-active grid;
-      // when entering grid mode from a free template, start with a clean cut-grid canvas (Undo restores prior layout).
       let keepFreeEls = wasGrid ? freeEls : [];
       if (!wasGrid && existingTexts.length === 0) {
         const textEls = freeEls.filter((e) => e.type === "text" && e.text.trim());
@@ -1500,7 +1691,7 @@
     if (doc.grid.enabled) {
       const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
       const geom = M1Templates.computeGridGeometry(widthDots, heightDots, doc.grid);
-      gridMeta.textContent = `共 ${geom.cells.length} 格 · 每小块约 ${geom.cellWMm.toFixed(1)} × ${geom.cellHMm.toFixed(1)} mm`;
+      gridMeta.textContent = `${geom.cells.length} 格 · 每格 ${geom.cellWMm.toFixed(1)}×${geom.cellHMm.toFixed(1)} mm`;
       gridMeta.hidden = false;
       styleControls.hidden = false;
       cellSection.hidden = false;
@@ -1687,6 +1878,8 @@
         item.el.underline = first.underline;
         item.el.vertical = first.vertical;
         item.el.tone = first.tone;
+        item.el.shade = first.shade;
+        item.el.dither = first.dither;
         item.el.bgTone = first.bgTone;
         item.el.invert = first.invert;
         item.el.border = first.border;
@@ -1730,7 +1923,7 @@
     const total = doc.grid.rows * doc.grid.cols;
     const lines = batchTextarea.value.split("\n");
     const filled = lines.filter((l) => l.length > 0).length;
-    batchCount.textContent = `已填 ${filled} / ${total} 格`;
+    batchCount.textContent = `${filled} / ${total} 格`;
   }
 
   $("btn-batch-fill").addEventListener("click", () => {
@@ -1768,33 +1961,35 @@
     modalBatch.close();
   });
 
-  // --- Built-in & Custom Templates ---
+  // --- Creative, Label & Custom Templates ---
 
-  function renderTemplatesLists() {
-    // Built-in templates
-    const builtinList = $("builtin-templates-list");
-    builtinList.innerHTML = "";
-    for (const tpl of M1Templates.BUILTIN_TEMPLATES) {
-      const card = document.createElement("button");
-      card.type = "button";
-      card.className = "tpl-card";
-      card.innerHTML = `
-        <div class="tpl-card-main">
-          <div class="tpl-card-title">
-            <span>${escapeHtml(tpl.name)}</span>
-            <span class="tpl-tag">${escapeHtml(tpl.tag)}</span>
-          </div>
-          <div class="tpl-card-desc">${escapeHtml(tpl.desc)}</div>
-        </div>
+  function renderVisualTemplateGrid(container, templates) {
+    container.innerHTML = "";
+    for (const tpl of templates) {
+      const tile = document.createElement("button");
+      tile.type = "button";
+      tile.className = "tpl-tile";
+      tile.title = tpl.name;
+      const thumbSvg = TEMPLATE_THUMBS[tpl.thumb] || TEMPLATE_THUMBS.blank;
+      tile.innerHTML = `
+        <div class="tpl-thumb">${thumbSvg}</div>
+        <span class="tpl-tile-name">${escapeHtml(tpl.name)}</span>
       `;
-      card.addEventListener("click", () => {
+      tile.addEventListener("click", () => {
         commitChange(() => {
+          const prevConc = doc.concentration ?? 75;
           doc = tpl.build(doc.paper.widthMm, doc.paper.heightMm);
+          doc.concentration = prevConc;
           selectedId = doc.elements[0]?.id || null;
         });
       });
-      builtinList.appendChild(card);
+      container.appendChild(tile);
     }
+  }
+
+  function renderTemplatesLists() {
+    renderVisualTemplateGrid($("creative-templates-list"), M1Templates.CREATIVE_TEMPLATES);
+    renderVisualTemplateGrid($("label-templates-list"), M1Templates.LABEL_TEMPLATES);
 
     // Custom templates
     const customList = $("custom-templates-list");
@@ -1802,7 +1997,7 @@
     if (!customTemplates.length) {
       const note = document.createElement("p");
       note.className = "empty-note";
-      note.textContent = "还没有保存的自定义模板。调好排版后点「存当前」，或点「导入」加载 JSON 模板。";
+      note.textContent = "暂无保存模板";
       customList.appendChild(note);
       return;
     }
@@ -1810,17 +2005,15 @@
     for (const entry of customTemplates) {
       const row = document.createElement("div");
       row.className = "tpl-card";
-      const paperStr = `${entry.doc.paper.widthMm}×${entry.doc.paper.heightMm}mm`;
-      const gridStr = entry.doc.grid.enabled ? `${entry.doc.grid.rows}×${entry.doc.grid.cols}格` : "自由";
+      const paperStr = `${entry.doc.paper.widthMm}×${entry.doc.paper.heightMm}`;
 
       const main = document.createElement("div");
       main.className = "tpl-card-main";
       main.innerHTML = `
         <div class="tpl-card-title">
           <span>${escapeHtml(entry.name)}</span>
-          <span class="tpl-tag">${paperStr} · ${gridStr}</span>
+          <span class="tpl-tag">${paperStr}</span>
         </div>
-        <div class="tpl-card-desc">${entry.doc.elements.length} 个元素 · 点击应用</div>
       `;
       main.addEventListener("click", () => {
         commitChange(() => {
@@ -1835,8 +2028,8 @@
       const expBtn = document.createElement("button");
       expBtn.type = "button";
       expBtn.className = "layer-mini-btn";
-      expBtn.title = "导出此模板为 JSON";
-      expBtn.textContent = "⤓";
+      expBtn.title = "导出 JSON";
+      expBtn.innerHTML = SVG_ICONS.download;
       expBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         downloadJson(entry.doc, entry.name);
@@ -1846,7 +2039,7 @@
       delBtn.type = "button";
       delBtn.className = "layer-mini-btn";
       delBtn.title = "删除模板";
-      delBtn.textContent = "✕";
+      delBtn.innerHTML = SVG_ICONS.del;
       delBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         customTemplates = customTemplates.filter((t) => t.id !== entry.id);
@@ -1871,7 +2064,7 @@
   }
 
   function downloadJson(docObj, filenameBase) {
-    const safeName = (filenameBase || "m1-template").replace(/[\\/:*?"<>|]+/g, "_");
+    const safeName = (filenameBase || "TPrint-template").replace(/[\\/:*?"<>|]+/g, "_");
     const blob = new Blob([JSON.stringify(docObj, null, 2)], { type: "application/json;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -1883,9 +2076,9 @@
 
   $("btn-save-template").addEventListener("click", () => {
     const suggested = doc.grid.enabled
-      ? `${doc.grid.rows}×${doc.grid.cols} 裁剪模板 (${doc.paper.widthMm}×${doc.paper.heightMm})`
-      : `${doc.name || "自定义标签"} (${doc.paper.widthMm}×${doc.paper.heightMm})`;
-    const name = window.prompt("请输入模板名称：", suggested);
+      ? `${doc.grid.rows}×${doc.grid.cols} 分格 (${doc.paper.widthMm}×${doc.paper.heightMm})`
+      : `${doc.name || "我的模板"} (${doc.paper.widthMm}×${doc.paper.heightMm})`;
+    const name = window.prompt("模板名称：", suggested);
     if (!name || !name.trim()) return;
     const savedDoc = M1Templates.cloneDoc(doc);
     savedDoc.name = name.trim();
@@ -1898,12 +2091,12 @@
     const ok = M1Templates.saveCustomTemplates(customTemplates);
     renderTemplatesLists();
     if (!ok) {
-      report("本地存储空间不足，建议改用「导出」保存 JSON 文件。", "error");
+      report("存储空间不足，请导出 JSON", "error");
     }
   });
 
   $("btn-export-template").addEventListener("click", () => {
-    downloadJson(doc, doc.name || `HPRT-M1-${doc.paper.widthMm}x${doc.paper.heightMm}`);
+    downloadJson(doc, doc.name || `TPrint-${doc.paper.widthMm}x${doc.paper.heightMm}`);
   });
 
   // JSON Import / Edit Modal
@@ -1930,7 +2123,7 @@
       jsonTextarea.value = text;
       jsonError.hidden = true;
     } catch {
-      jsonError.textContent = "无法读取该文件。";
+      jsonError.textContent = "无法读取文件";
       jsonError.hidden = false;
     }
   });
@@ -1940,7 +2133,7 @@
       await navigator.clipboard.writeText(jsonTextarea.value);
       $("json-copy").textContent = "已复制";
       setTimeout(() => {
-        $("json-copy").textContent = "复制当前内容";
+        $("json-copy").textContent = "复制";
       }, 1200);
     } catch {
       jsonTextarea.select();
@@ -1972,7 +2165,7 @@
       jsonError.hidden = true;
       modalJson.close();
     } catch (err) {
-      jsonError.textContent = `JSON 解析失败：${err.message}`;
+      jsonError.textContent = `解析失败：${err.message}`;
       jsonError.hidden = false;
     }
   });
@@ -2035,7 +2228,6 @@
         const img = new Image();
         img.onerror = () => reject(new Error("不支持的图片格式"));
         img.onload = () => {
-          // Downscale huge photos to max 640px so saved templates stay light & snappy
           const maxDim = 640;
           let tw = img.naturalWidth;
           let th = img.naturalHeight;
@@ -2213,12 +2405,11 @@
     if (!doc.elements.length) {
       const note = document.createElement("p");
       note.className = "empty-note";
-      note.textContent = "画布暂无元素";
+      note.textContent = "暂无图层";
       list.appendChild(note);
       return;
     }
 
-    // Show front-to-back (reverse of draw order)
     for (let i = doc.elements.length - 1; i >= 0; i--) {
       const el = doc.elements[i];
       const item = document.createElement("div");
@@ -2227,33 +2418,33 @@
       if (el.visible === false) item.classList.add("is-hidden");
 
       const shapeNames = {
-        rect: "直角边框",
-        roundRect: "圆角边框",
-        filledRect: "实心黑块",
+        rect: "直角框",
+        roundRect: "圆角框",
+        filledRect: "实心块",
         line: "实线",
         dashedLine: "虚线",
       };
-      const badge = el.type === "text" ? "T" : el.type === "image" ? "图" : "形";
+      const iconHtml = el.type === "text" ? SVG_ICONS.text : el.type === "image" ? SVG_ICONS.image : SVG_ICONS.shape;
       const label =
         el.type === "text"
-          ? (el.cell ? `[格${el.cell.row * doc.grid.cols + el.cell.col + 1}] ` : "") + (el.text.replace(/\n/g, " ") || "空文本")
+          ? (el.cell ? `[${el.cell.row * doc.grid.cols + el.cell.col + 1}] ` : "") + (el.text.replace(/\n/g, " ") || "空文本")
           : el.type === "image"
-            ? `图片 ${toMm(el.w)}×${toMm(el.h)}mm`
+            ? `图片 ${toMm(el.w)}×${toMm(el.h)}`
             : shapeNames[el.shape] || "图形";
 
       item.innerHTML = `
-        <span class="layer-type">${badge}</span>
+        <span class="layer-type">${iconHtml}</span>
         <span class="layer-name">${escapeHtml(label)}</span>
         <div class="layer-btns">
-          <button type="button" class="layer-mini-btn" data-act="up" title="上移一层">↑</button>
-          <button type="button" class="layer-mini-btn" data-act="down" title="下移一层">↓</button>
-          <button type="button" class="layer-mini-btn" data-act="vis" title="显示/隐藏">${el.visible === false ? "○" : "●"}</button>
-          <button type="button" class="layer-mini-btn" data-act="del" title="删除">✕</button>
+          <button type="button" class="layer-mini-btn" data-act="up" title="上移">${SVG_ICONS.up}</button>
+          <button type="button" class="layer-mini-btn" data-act="down" title="下移">${SVG_ICONS.down}</button>
+          <button type="button" class="layer-mini-btn" data-act="vis" title="${el.visible === false ? "显示" : "隐藏"}">${el.visible === false ? SVG_ICONS.eyeOff : SVG_ICONS.eye}</button>
+          <button type="button" class="layer-mini-btn" data-act="del" title="删除">${SVG_ICONS.del}</button>
         </div>
       `;
 
       item.addEventListener("click", (e) => {
-        const act = e.target?.dataset?.act;
+        const act = e.target.closest("[data-act]")?.dataset.act;
         if (act === "up" && i < doc.elements.length - 1) {
           commitChange(() => {
             [doc.elements[i], doc.elements[i + 1]] = [doc.elements[i + 1], doc.elements[i]];
@@ -2290,7 +2481,382 @@
     }
   }
 
+  // --- Interactive Tone Curve Editor Widget ---
+
+  const curveCanvas = $("curve-canvas");
+  const CURVE_PAD_X = 11;
+  const CURVE_PAD_Y = 11;
+  const MAX_CURVE_POINTS = 6;
+  let curveDrag = null; // { elId, idx, beforeDoc, changed }
+  let curveHoverIdx = -1;
+
+  function curveMetrics() {
+    const cssW = curveCanvas.clientWidth || 240;
+    const cssH = curveCanvas.clientHeight || 140;
+    const plotW = Math.max(40, cssW - CURVE_PAD_X * 2);
+    const plotH = Math.max(40, cssH - CURVE_PAD_Y * 2);
+    return { cssW, cssH, plotW, plotH };
+  }
+
+  function curveValToXY(valX, valY, m) {
+    return {
+      px: CURVE_PAD_X + (valX / 255) * m.plotW,
+      py: CURVE_PAD_Y + (1 - valY / 255) * m.plotH,
+    };
+  }
+
+  function curveXYToVal(px, py, m) {
+    return {
+      x: M1Templates.clamp(Math.round(((px - CURVE_PAD_X) / m.plotW) * 255), 0, 255),
+      y: M1Templates.clamp(Math.round((1 - (py - CURVE_PAD_Y) / m.plotH) * 255), 0, 255),
+    };
+  }
+
+  function ensureCurvePoints(el) {
+    if (!Array.isArray(el.curvePoints) || el.curvePoints.length < 2) {
+      el.curvePoints = M1Templates.defaultCurvePoints();
+    }
+    return el.curvePoints;
+  }
+
+  function curvesMatch(a, b) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (Math.abs(a[i].x - b[i].x) > 1 || Math.abs(a[i].y - b[i].y) > 1) return false;
+    }
+    return true;
+  }
+
+  function syncCurvePresetsActive(el) {
+    const pts = el ? ensureCurvePoints(el) : M1Templates.defaultCurvePoints();
+    document.querySelectorAll("#curve-presets button[data-curve]").forEach((btn) => {
+      const preset = M1Renderer.CURVE_PRESETS[btn.dataset.curve];
+      btn.classList.toggle("is-active", Boolean(preset && curvesMatch(pts, preset.points)));
+    });
+  }
+
+  function renderCurveWidget(el) {
+    if (!curveCanvas || !el || el.type !== "image") return;
+    const pts = ensureCurvePoints(el);
+    const dpr = window.devicePixelRatio || 1;
+    const m = curveMetrics();
+
+    if (curveCanvas.width !== Math.round(m.cssW * dpr) || curveCanvas.height !== Math.round(m.cssH * dpr)) {
+      curveCanvas.width = Math.round(m.cssW * dpr);
+      curveCanvas.height = Math.round(m.cssH * dpr);
+    }
+
+    const ctx = curveCanvas.getContext("2d");
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, m.cssW, m.cssH);
+
+    // 1. Subtle 4x4 studio grid
+    ctx.strokeStyle = "rgba(27, 28, 34, 0.065)";
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const gx = Math.round(CURVE_PAD_X + (m.plotW * i) / 4) + 0.5;
+      const gy = Math.round(CURVE_PAD_Y + (m.plotH * i) / 4) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(gx, CURVE_PAD_Y);
+      ctx.lineTo(gx, CURVE_PAD_Y + m.plotH);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(CURVE_PAD_X, gy);
+      ctx.lineTo(CURVE_PAD_X + m.plotW, gy);
+      ctx.stroke();
+    }
+
+    // 2. Live 64-bin luminance histogram backdrop
+    if (el.dataUrl) {
+      const hist = M1Renderer.computeImageHistogram(el.dataUrl, 64, () => {
+        const cur = getSelected();
+        if (cur && cur.id === el.id && cur.type === "image") {
+          renderCurveWidget(cur);
+        }
+      });
+      if (hist && hist.length) {
+        const binW = m.plotW / hist.length;
+        const baseY = CURVE_PAD_Y + m.plotH;
+        const maxBarH = m.plotH * 0.78;
+        ctx.beginPath();
+        ctx.moveTo(CURVE_PAD_X, baseY);
+        for (let i = 0; i < hist.length; i++) {
+          const bx = CURVE_PAD_X + (i + 0.5) * binW;
+          const by = baseY - hist[i] * maxBarH;
+          ctx.lineTo(bx, by);
+        }
+        ctx.lineTo(CURVE_PAD_X + m.plotW, baseY);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(255, 107, 142, 0.14)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(212, 46, 98, 0.22)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+
+    // 3. Diagonal identity guide
+    ctx.save();
+    ctx.strokeStyle = "rgba(27, 28, 34, 0.16)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(CURVE_PAD_X, CURVE_PAD_Y + m.plotH);
+    ctx.lineTo(CURVE_PAD_X + m.plotW, CURVE_PAD_Y);
+    ctx.stroke();
+    ctx.restore();
+
+    // 4. Monotone Hermite LUT spline + subtle pink fill
+    const lut = M1Renderer.buildCurveLut(pts);
+    ctx.beginPath();
+    for (let x = 0; x < 256; x++) {
+      const { px, py } = curveValToXY(x, lut[x], m);
+      if (x === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = curveDrag ? "#D42E62" : "#FF6B8E";
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.stroke();
+
+    // Soft gradient beneath curve
+    ctx.lineTo(CURVE_PAD_X + m.plotW, CURVE_PAD_Y + m.plotH);
+    ctx.lineTo(CURVE_PAD_X, CURVE_PAD_Y + m.plotH);
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(0, CURVE_PAD_Y, 0, CURVE_PAD_Y + m.plotH);
+    grad.addColorStop(0, "rgba(255, 107, 142, 0.13)");
+    grad.addColorStop(1, "rgba(255, 107, 142, 0.0)");
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // 5. Draggable control points
+    for (let i = 0; i < pts.length; i++) {
+      const { px, py } = curveValToXY(pts[i].x, pts[i].y, m);
+      const isActive = (curveDrag && curveDrag.idx === i) || curveHoverIdx === i;
+      if (isActive) {
+        ctx.beginPath();
+        ctx.arc(px, py, 8.5, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255, 107, 142, 0.24)";
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.arc(px, py, isActive ? 5.2 : 4.4, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.strokeStyle = isActive ? "#D42E62" : "#FF6B8E";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    // 6. Live coordinate readout while dragging
+    if (curveDrag && pts[curveDrag.idx]) {
+      const pt = pts[curveDrag.idx];
+      const txt = `${pt.x} → ${pt.y}`;
+      ctx.font = "700 10px ui-monospace, SFMono-Regular, monospace";
+      const tw = ctx.measureText(txt).width + 12;
+      ctx.fillStyle = "rgba(27, 28, 34, 0.84)";
+      ctx.beginPath();
+      ctx.roundRect(CURVE_PAD_X + 3, CURVE_PAD_Y + 3, tw, 17, 8);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(txt, CURVE_PAD_X + 9, CURVE_PAD_Y + 11.5);
+    }
+
+    ctx.restore();
+    syncCurvePresetsActive(el);
+  }
+
+  function findNearestCurvePoint(pts, px, py, m, radius = 11) {
+    let bestIdx = -1;
+    let bestDist = radius;
+    for (let i = 0; i < pts.length; i++) {
+      const pos = curveValToXY(pts[i].x, pts[i].y, m);
+      const d = Math.hypot(px - pos.px, py - pos.py);
+      if (d <= bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+
+  function curvePointerPos(event) {
+    const rect = curveCanvas.getBoundingClientRect();
+    return {
+      px: event.clientX - rect.left,
+      py: event.clientY - rect.top,
+    };
+  }
+
+  curveCanvas.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    const sel = getSelected();
+    if (!sel || sel.type !== "image") return;
+    event.preventDefault();
+
+    const m = curveMetrics();
+    const { px, py } = curvePointerPos(event);
+    const pts = ensureCurvePoints(sel);
+    let idx = findNearestCurvePoint(pts, px, py, m, 12);
+    const beforeDoc = M1Templates.cloneDoc(doc);
+    let added = false;
+
+    if (idx < 0) {
+      if (pts.length >= MAX_CURVE_POINTS) return;
+      const val = curveXYToVal(px, py, m);
+      // Avoid exact x collision with existing control points
+      let nx = val.x;
+      if (pts.some((p) => Math.abs(p.x - nx) < 4)) {
+        nx = M1Templates.clamp(nx + 5, 4, 251);
+      }
+      if (pts.some((p) => Math.abs(p.x - nx) < 3)) return;
+      pts.push({ x: nx, y: val.y });
+      pts.sort((a, b) => a.x - b.x);
+      idx = pts.findIndex((p) => p.x === nx && p.y === val.y);
+      added = true;
+    }
+
+    curveCanvas.setPointerCapture(event.pointerId);
+    curveCanvas.style.cursor = "grabbing";
+    curveDrag = { elId: sel.id, idx, beforeDoc, changed: added };
+    renderCurveWidget(sel);
+    if (added) {
+      renderCanvasOnly();
+    }
+  });
+
+  curveCanvas.addEventListener("pointermove", (event) => {
+    const sel = getSelected();
+    if (!sel || sel.type !== "image") return;
+    const m = curveMetrics();
+    const { px, py } = curvePointerPos(event);
+    const pts = ensureCurvePoints(sel);
+
+    if (!curveDrag) {
+      const hit = findNearestCurvePoint(pts, px, py, m, 11);
+      if (hit !== curveHoverIdx) {
+        curveHoverIdx = hit;
+        curveCanvas.style.cursor = hit >= 0 ? "grab" : pts.length < MAX_CURVE_POINTS ? "crosshair" : "default";
+        renderCurveWidget(sel);
+      }
+      return;
+    }
+
+    const pt = pts[curveDrag.idx];
+    if (!pt) return;
+    const val = curveXYToVal(px, py, m);
+    const minX = curveDrag.idx === 0 ? 0 : pts[curveDrag.idx - 1].x + 4;
+    const maxX = curveDrag.idx === pts.length - 1 ? 255 : pts[curveDrag.idx + 1].x - 4;
+    pt.x = M1Templates.clamp(val.x, minX, maxX);
+    pt.y = val.y;
+    curveDrag.changed = true;
+
+    renderCurveWidget(sel);
+    renderCanvasOnly();
+  });
+
+  function endCurveDrag() {
+    if (!curveDrag) return;
+    const { beforeDoc, changed } = curveDrag;
+    curveDrag = null;
+    curveCanvas.style.cursor = "crosshair";
+    const sel = getSelected();
+    if (changed) {
+      pushUndoSnapshot(beforeDoc);
+      M1Templates.saveLastDoc(doc);
+    }
+    if (sel && sel.type === "image") renderCurveWidget(sel);
+  }
+
+  curveCanvas.addEventListener("pointerup", endCurveDrag);
+  curveCanvas.addEventListener("pointercancel", endCurveDrag);
+  curveCanvas.addEventListener("pointerleave", () => {
+    if (!curveDrag && curveHoverIdx !== -1) {
+      curveHoverIdx = -1;
+      const sel = getSelected();
+      if (sel && sel.type === "image") renderCurveWidget(sel);
+    }
+  });
+
+  curveCanvas.addEventListener("dblclick", (event) => {
+    const sel = getSelected();
+    if (!sel || sel.type !== "image") return;
+    const m = curveMetrics();
+    const { px, py } = curvePointerPos(event);
+    const pts = ensureCurvePoints(sel);
+    const idx = findNearestCurvePoint(pts, px, py, m, 12);
+    if (idx > 0 && idx < pts.length - 1) {
+      commitChange(() => {
+        sel.curvePoints.splice(idx, 1);
+      });
+    }
+  });
+
+  // Render 6 Curve Preset Chips once
+  function initCurvePresets() {
+    const wrap = $("curve-presets");
+    wrap.innerHTML = "";
+    for (const preset of M1Renderer.CURVE_PRESET_LIST) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chip-btn";
+      btn.dataset.curve = preset.id;
+      btn.textContent = preset.label;
+      btn.title = preset.fullLabel;
+      btn.addEventListener("click", () => {
+        const sel = getSelected();
+        if (!sel || sel.type !== "image") return;
+        commitChange(() => {
+          sel.curvePoints = preset.points.map((p) => ({ x: p.x, y: p.y }));
+        });
+      });
+      wrap.appendChild(btn);
+    }
+  }
+
+  $("btn-curve-reset").addEventListener("click", () => {
+    const sel = getSelected();
+    if (!sel || sel.type !== "image") return;
+    commitChange(() => {
+      sel.curvePoints = M1Templates.defaultCurvePoints();
+    });
+  });
+
+  // Render 4x2 Photo Frame Picker once
+  function initFramePicker() {
+    const grid = $("img-frame-grid");
+    grid.innerHTML = "";
+    for (const item of M1Renderer.FRAME_CATALOG) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "frame-tile";
+      btn.dataset.frame = item.id;
+      btn.innerHTML = `${FRAME_ICONS[item.id] || FRAME_ICONS.none}<span>${escapeHtml(item.label)}</span>`;
+      btn.addEventListener("click", () => {
+        const sel = getSelected();
+        if (!sel || sel.type !== "image") return;
+        commitChange(() => {
+          sel.frame = item.id;
+        });
+      });
+      grid.appendChild(btn);
+    }
+  }
+
   // --- Right Inspector Sync & Binding ---
+
+  function syncConcentrationUI(concValue) {
+    const conc = M1Templates.clamp(Math.round(Number(concValue) || 75), 35, 95);
+    $("hw-concentration").value = String(conc);
+    $("val-hw-concentration").textContent = String(conc);
+    $("tb-hw-concentration").value = String(conc);
+    $("tb-val-conc").textContent = String(conc);
+    $("tb-conc-val").textContent = String(conc);
+  }
 
   function syncTransformInputsOnly(el) {
     if (!el) return;
@@ -2334,13 +2900,11 @@
     $("inspector-shape").hidden = !sel || sel.type !== "shape";
 
     updateToolbarButtons();
+    syncConcentrationUI(doc.concentration ?? 75);
 
     if (!sel) {
-      $("inspector-title").textContent = "画布设置";
+      $("inspector-title").textContent = "画布";
       $("inspector-badge").textContent = "全局";
-      const conc = M1Templates.clamp(Math.round(Number(doc.concentration) || 75), 35, 95);
-      $("hw-concentration").value = String(conc);
-      $("val-hw-concentration").textContent = String(conc);
       $("global-threshold").value = String(doc.threshold ?? 170);
       $("val-global-threshold").textContent = String(doc.threshold ?? 170);
       syncCalibrationUI();
@@ -2348,14 +2912,16 @@
     }
 
     if (sel.type === "text") {
-      $("inspector-title").textContent = "文字属性";
+      $("inspector-title").textContent = "文字";
       $("inspector-badge").textContent = sel.cell
-        ? `第 ${sel.cell.row * doc.grid.cols + sel.cell.col + 1} 格`
-        : "自由文字";
+        ? `格 ${sel.cell.row * doc.grid.cols + sel.cell.col + 1}`
+        : M1Renderer.hasColorEmoji(sel.text || "")
+          ? "表情"
+          : "文本";
       const cellTag = $("text-cell-tag");
       cellTag.hidden = !sel.cell;
       if (sel.cell) {
-        cellTag.textContent = `格 (${sel.cell.row + 1}, ${sel.cell.col + 1})`;
+        cellTag.textContent = `(${sel.cell.row + 1}, ${sel.cell.col + 1})`;
       }
       $("btn-center-cell").hidden = !(sel.cell && doc.grid.enabled);
 
@@ -2376,9 +2942,23 @@
       document.querySelectorAll("#prop-text-align button").forEach((b) => {
         b.classList.toggle("is-active", b.dataset.val === (sel.align || "center"));
       });
-      document.querySelectorAll("#prop-text-tone button").forEach((b) => {
-        b.classList.toggle("is-active", b.dataset.tone === (sel.tone || "black"));
+
+      const activeDither = sel.dither || "atkinson";
+      document.querySelectorAll("#prop-text-dither button").forEach((b) => {
+        b.classList.toggle("is-active", b.dataset.dither === activeDither);
       });
+
+      const shade = Number.isFinite(Number(sel.shade))
+        ? M1Templates.clamp(Math.round(Number(sel.shade)), 10, 100)
+        : (M1Templates.TONE_TO_SHADE[sel.tone || "black"] ?? 100);
+      $("prop-text-shade").value = String(shade);
+      $("val-text-shade").textContent = `${shade}%`;
+
+      const syncedTone = M1Templates.shadeToTone(shade);
+      document.querySelectorAll("#prop-text-tone button").forEach((b) => {
+        b.classList.toggle("is-active", b.dataset.tone === syncedTone);
+      });
+
       const activeBg = sel.invert ? "black" : (sel.bgTone || "none");
       document.querySelectorAll("#prop-text-bgtone button").forEach((b) => {
         b.classList.toggle("is-active", b.dataset.bgtone === activeBg);
@@ -2387,7 +2967,7 @@
       $("prop-letterspacing").value = String(sel.letterSpacing || 0);
       syncTransformInputsOnly(sel);
     } else if (sel.type === "image") {
-      $("inspector-title").textContent = "图片属性";
+      $("inspector-title").textContent = "图片";
       $("inspector-badge").textContent = "图像";
       $("img-mode").value = sel.mode || "atkinson";
       $("img-threshold").value = String(sel.threshold ?? 170);
@@ -2397,10 +2977,25 @@
       $("img-sharpen").checked = sel.sharpen !== false;
       $("img-invert").checked = Boolean(sel.invert);
       $("img-lock-aspect").checked = sel.lockAspect !== false;
+
+      // Edge controls
+      $("img-edge-mode").value = sel.edgeMode || "none";
+      const edgeStr = M1Templates.clamp(Math.round(Number(sel.edgeStrength) || 0), 0, 100);
+      $("img-edge-strength").value = String(edgeStr);
+      $("val-img-edge-strength").textContent = String(edgeStr);
+
+      // Frame picker active state
+      const activeFrame = sel.frame || "none";
+      document.querySelectorAll("#img-frame-grid button[data-frame]").forEach((b) => {
+        b.classList.toggle("is-active", b.dataset.frame === activeFrame);
+      });
+
+      // Tone curve widget
+      renderCurveWidget(sel);
       syncTransformInputsOnly(sel);
     } else if (sel.type === "shape") {
-      $("inspector-title").textContent = "图形属性";
-      $("inspector-badge").textContent = "图形";
+      $("inspector-title").textContent = "图形";
+      $("inspector-badge").textContent = "矢量";
       $("shp-type").value = sel.shape || "roundRect";
       $("shp-stroke").value = String(sel.strokeWidth || 2);
       $("shp-radius").value = String(sel.borderRadius || 0);
@@ -2447,9 +3042,9 @@
       const endDot = startDot + widthDots - 1;
       const visStart = Math.max(0, Math.min(M1Raster.headWidth - 1, startDot));
       const visEnd = Math.max(0, Math.min(M1Raster.headWidth - 1, endDot));
-      const clipped = startDot < 0 || endDot >= M1Raster.headWidth ? " (边缘裁切)" : "";
+      const clipped = startDot < 0 || endDot >= M1Raster.headWidth ? " (裁切)" : "";
       const fmtSign = (n) => (n > 0 ? `+${n}` : String(n));
-      summaryEl.textContent = `${widthMm} mm → 打印头列 [${visStart}..${visEnd}]${clipped} · X ${fmtSign(calibration.offsetXMm)} / Y ${fmtSign(calibration.offsetYMm)} mm`;
+      summaryEl.textContent = `${widthMm}mm → [${visStart}..${visEnd}]${clipped} · X ${fmtSign(calibration.offsetXMm)} / Y ${fmtSign(calibration.offsetYMm)}`;
     }
   }
 
@@ -2486,12 +3081,41 @@
     syncCalibrationUI(true);
   });
 
-  $("hw-concentration").addEventListener("input", (e) => {
-    const v = M1Templates.clamp(Math.round(Number(e.target.value) || 75), 35, 95);
-    $("val-hw-concentration").textContent = String(v);
+  function applyConcentrationChange(rawValue) {
+    const v = M1Templates.clamp(Math.round(Number(rawValue) || 75), 35, 95);
+    syncConcentrationUI(v);
     mutateSoft(() => {
       doc.concentration = v;
     });
+  }
+
+  $("hw-concentration").addEventListener("input", (e) => applyConcentrationChange(e.target.value));
+  $("tb-hw-concentration").addEventListener("input", (e) => applyConcentrationChange(e.target.value));
+
+  $("btn-conc-reset").addEventListener("click", () => {
+    commitChange(() => {
+      doc.concentration = 75;
+    });
+  });
+
+  // Quick Concentration Popover Toggle in Stage Toolbar
+  const densityWrap = $("density-wrap");
+  const btnConcPop = $("btn-conc-pop");
+
+  function setConcPopoverOpen(open) {
+    densityWrap.classList.toggle("is-open", open);
+    btnConcPop.setAttribute("aria-expanded", String(open));
+  }
+
+  btnConcPop.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setConcPopoverOpen(!densityWrap.classList.contains("is-open"));
+  });
+
+  document.addEventListener("pointerdown", (e) => {
+    if (densityWrap.classList.contains("is-open") && !densityWrap.contains(e.target)) {
+      setConcPopoverOpen(false);
+    }
   });
 
   $("global-threshold").addEventListener("input", (e) => {
@@ -2502,6 +3126,7 @@
     });
   });
 
+  // Text Inspector bindings
   $("prop-text").addEventListener("input", (e) => {
     const sel = getSelected();
     if (!sel || sel.type !== "text") return;
@@ -2608,12 +3233,44 @@
     });
   });
 
-  document.querySelectorAll("#prop-text-tone button").forEach((btn) => {
+  document.querySelectorAll("#prop-text-dither button").forEach((btn) => {
     btn.addEventListener("click", () => {
       const sel = getSelected();
       if (!sel || sel.type !== "text") return;
       commitChange(() => {
-        sel.tone = btn.dataset.tone;
+        sel.dither = btn.dataset.dither;
+      });
+    });
+  });
+
+  $("prop-text-shade").addEventListener("input", (e) => {
+    const sel = getSelected();
+    if (!sel || sel.type !== "text") return;
+    const v = M1Templates.clamp(Math.round(Number(e.target.value) || 100), 10, 100);
+    const syncedTone = M1Templates.shadeToTone(v);
+    $("val-text-shade").textContent = `${v}%`;
+    document.querySelectorAll("#prop-text-tone button").forEach((b) => {
+      b.classList.toggle("is-active", b.dataset.tone === syncedTone);
+    });
+    mutateSoft(() => {
+      sel.shade = v;
+      sel.tone = syncedTone;
+      if (sel.invert) {
+        sel.invert = false;
+        sel.bgTone = "none";
+      }
+    });
+  });
+
+  document.querySelectorAll("#prop-text-tone button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sel = getSelected();
+      if (!sel || sel.type !== "text") return;
+      const tone = btn.dataset.tone;
+      const shade = M1Templates.TONE_TO_SHADE[tone] ?? 100;
+      commitChange(() => {
+        sel.tone = tone;
+        sel.shade = shade;
         if (sel.invert) {
           sel.invert = false;
           sel.bgTone = "none";
@@ -2732,6 +3389,8 @@
   const compareMeta = $("compare-meta");
   const cmpThreshold = $("cmp-threshold");
   const cmpContrast = $("cmp-contrast");
+  const cmpEdgeMode = $("cmp-edge-mode");
+  const cmpEdgeStrength = $("cmp-edge-strength");
   const cmpSharpen = $("cmp-sharpen");
   const cmpInvert = $("cmp-invert");
   const cmpAutoOpen = $("cmp-auto-open");
@@ -2761,11 +3420,9 @@
     const el = doc.elements.find((e) => e.id === compareTargetId && e.type === "image");
     if (!el || !el.dataUrl) return;
 
-    // Render comparison cards at true label aspect ratio (up to 384px max side for snappy <60ms updates)
     const srcW = Math.max(48, Math.round(el.w));
     const srcH = Math.max(48, Math.round(el.h));
     const scale = Math.min(1, 384 / Math.max(srcW, srcH));
-    // Ensure small images still have comfortable resolution (~260px) to judge detail accurately
     const upScale = Math.max(srcW, srcH) < 220 ? Math.min(260 / Math.max(srcW, srcH), 2) : scale;
     const prevW = Math.max(48, Math.round(srcW * upScale));
     const prevH = Math.max(48, Math.round(srcH * upScale));
@@ -2775,9 +3432,13 @@
       contrast: Number(cmpContrast.value),
       sharpen: cmpSharpen.checked,
       invert: cmpInvert.checked,
+      curvePoints: el.curvePoints,
+      edgeMode: cmpEdgeMode.value,
+      edgeStrength: Number(cmpEdgeStrength.value),
+      frame: el.frame || "none",
     };
 
-    compareMeta.textContent = `预览分辨率 ${prevW}×${prevH} px · 点击任意卡片立即选用`;
+    compareMeta.textContent = `${prevW}×${prevH} px · 点击选用`;
     compareGrid.innerHTML = "";
 
     // Card 0: Original Reference
@@ -2786,14 +3447,13 @@
     refCard.innerHTML = `
       <div class="compare-card-head">
         <div class="compare-card-title">
-          <span>原图参考</span>
-          <span class="compare-badge compare-badge-ref">原图</span>
+          <span>原图</span>
+          <span class="compare-badge compare-badge-ref">参考</span>
         </div>
         <span class="compare-ink">${el.naturalWidth || prevW}×${el.naturalHeight || prevH}</span>
       </div>
-      <div class="compare-card-desc">用于对照五官、发丝、边缘与光影层次</div>
       <div class="compare-preview-box">
-        <img src="${el.dataUrl}" alt="原图参考">
+        <img src="${el.dataUrl}" alt="原图">
       </div>
     `;
     compareGrid.appendChild(refCard);
@@ -2811,9 +3471,10 @@
       card.className = "compare-card";
       if (el.mode === m.id) card.classList.add("is-current");
       card.dataset.mode = m.id;
+      card.title = m.desc || m.name;
 
       const badgeCls = m.group === "style" ? "compare-badge-style" : "compare-badge-dither";
-      const inkText = `墨点 ${(rendered.inkRatio * 100).toFixed(1)}%`;
+      const inkText = `${(rendered.inkRatio * 100).toFixed(1)}%`;
 
       card.innerHTML = `
         <div class="compare-card-head">
@@ -2823,7 +3484,6 @@
           </div>
           <span class="compare-ink">${inkText}</span>
         </div>
-        <div class="compare-card-desc">${escapeHtml(m.desc)}</div>
         <div class="compare-preview-box"></div>
       `;
       card.querySelector(".compare-preview-box").appendChild(rendered.canvas);
@@ -2835,6 +3495,8 @@
           el.contrast = opts.contrast;
           el.sharpen = opts.sharpen;
           el.invert = opts.invert;
+          el.edgeMode = opts.edgeMode;
+          el.edgeStrength = opts.edgeStrength;
         });
         modalCompare.close();
       });
@@ -2863,6 +3525,10 @@
     $("cmp-val-threshold").textContent = String(el.threshold ?? 170);
     cmpContrast.value = String(el.contrast || 0);
     $("cmp-val-contrast").textContent = String(el.contrast || 0);
+    cmpEdgeMode.value = el.edgeMode || "none";
+    const edgeStr = M1Templates.clamp(Math.round(Number(el.edgeStrength) || 0), 0, 100);
+    cmpEdgeStrength.value = String(edgeStr);
+    $("cmp-val-edge-strength").textContent = String(edgeStr);
     cmpSharpen.checked = el.sharpen !== false;
     cmpInvert.checked = Boolean(el.invert);
     cmpAutoOpen.checked = getAutoOpenCompare();
@@ -2890,6 +3556,23 @@
 
   cmpContrast.addEventListener("input", () => {
     $("cmp-val-contrast").textContent = cmpContrast.value;
+    scheduleCompareRender();
+  });
+
+  cmpEdgeMode.addEventListener("change", () => {
+    if (cmpEdgeMode.value !== "none" && Number(cmpEdgeStrength.value) === 0) {
+      cmpEdgeStrength.value = "55";
+      $("cmp-val-edge-strength").textContent = "55";
+    }
+    scheduleCompareRender();
+  });
+
+  cmpEdgeStrength.addEventListener("input", () => {
+    const v = Number(cmpEdgeStrength.value);
+    $("cmp-val-edge-strength").textContent = String(v);
+    if (v > 0 && cmpEdgeMode.value === "none") {
+      cmpEdgeMode.value = "dog";
+    }
     scheduleCompareRender();
   });
 
@@ -2961,6 +3644,34 @@
     if (!sel || sel.type !== "image") return;
     commitChange(() => {
       sel.lockAspect = e.target.checked;
+    });
+  });
+
+  $("img-edge-mode").addEventListener("change", (e) => {
+    const sel = getSelected();
+    if (!sel || sel.type !== "image") return;
+    const nextMode = e.target.value;
+    commitChange(() => {
+      sel.edgeMode = nextMode;
+      if (nextMode !== "none" && (!sel.edgeStrength || sel.edgeStrength <= 0)) {
+        sel.edgeStrength = 55;
+      }
+    });
+  });
+
+  $("img-edge-strength").addEventListener("input", (e) => {
+    const sel = getSelected();
+    if (!sel || sel.type !== "image") return;
+    const v = M1Templates.clamp(Math.round(Number(e.target.value) || 0), 0, 100);
+    $("val-img-edge-strength").textContent = String(v);
+    if (v > 0 && (!sel.edgeMode || sel.edgeMode === "none")) {
+      $("img-edge-mode").value = "dog";
+    }
+    mutateSoft(() => {
+      sel.edgeStrength = v;
+      if (v > 0 && (!sel.edgeMode || sel.edgeMode === "none")) {
+        sel.edgeMode = "dog";
+      }
     });
   });
 
@@ -3080,9 +3791,14 @@
 
   // --- Stage Toolbar Controls ---
 
-  $("opt-thermal").addEventListener("change", (e) => {
-    thermalPreview = e.target.checked;
-    renderCanvasOnly();
+  document.querySelectorAll("#view-mode-seg button[data-view]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      previewMode = btn.dataset.view;
+      document.querySelectorAll("#view-mode-seg button[data-view]").forEach((b) => {
+        b.classList.toggle("is-active", b.dataset.view === previewMode);
+      });
+      renderCanvasOnly();
+    });
   });
 
   $("opt-snap").addEventListener("change", (e) => {
@@ -3114,24 +3830,25 @@
   });
 
   $("btn-export-png").addEventListener("click", () => {
-    const result = M1Renderer.renderDocument(doc, { thermalPreview });
+    const result = M1Renderer.renderDocument(doc, { previewMode });
     const a = document.createElement("a");
     a.href = result.canvas.toDataURL("image/png");
-    a.download = `HPRT-M1-${doc.paper.widthMm}x${doc.paper.heightMm}.png`;
+    a.download = `TPrint-${doc.paper.widthMm}x${doc.paper.heightMm}.png`;
     a.click();
   });
 
-  // Left Panel Tabs
-  document.querySelectorAll(".tab-btn").forEach((btn) => {
+  // Left Panel 3-Tab Switch (创作 | 分格 | 图层)
+  document.querySelectorAll(".tab-btn[data-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const tab = btn.dataset.tab;
-      document.querySelectorAll(".tab-btn").forEach((b) => {
+      document.querySelectorAll(".tab-btn[data-tab]").forEach((b) => {
         const active = b.dataset.tab === tab;
         b.classList.toggle("is-active", active);
         b.setAttribute("aria-selected", String(active));
       });
-      $("tab-templates").hidden = tab !== "templates";
-      $("tab-elements").hidden = tab !== "elements";
+      $("tab-create").hidden = tab !== "create";
+      $("tab-grid").hidden = tab !== "grid";
+      $("tab-layers").hidden = tab !== "layers";
     });
   });
 
@@ -3162,7 +3879,7 @@
         const text = await f.text();
         importTemplateFromJsonText(text, true);
       } catch (err) {
-        report(`模板导入失败：${err.message}`, "error");
+        report(`导入失败：${err.message}`, "error");
       }
     } else if (f.type.startsWith("image/")) {
       insertImageFile(f);
@@ -3190,6 +3907,11 @@
     const tag = document.activeElement?.tagName;
     const inTextField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
     const meta = e.metaKey || e.ctrlKey;
+
+    if (e.key === "Escape" && densityWrap.classList.contains("is-open")) {
+      setConcPopoverOpen(false);
+      return;
+    }
 
     if (meta && e.key.toLowerCase() === "z" && !inTextField) {
       e.preventDefault();
@@ -3232,6 +3954,8 @@
 
   window.addEventListener("resize", () => {
     if (autoFitZoom) applyZoom();
+    const sel = getSelected();
+    if (sel && sel.type === "image") renderCurveWidget(sel);
   });
 
   // --- Full Sync ---
@@ -3254,12 +3978,16 @@
     renderCanvasOnly();
   }
 
-  // Initialize
+  // Initialize static pickers & studio
+  initCurvePresets();
+  initFramePicker();
+  renderStickerGrid();
+
   if (!navigator.bluetooth) {
     if (window.isSecureContext === false) {
-      report("蓝牙打印需在 HTTPS 网址或本机 Chrome 打开；当前仍可排版与存图。", "error");
+      report("蓝牙需 HTTPS 或本机 Chrome", "error");
     } else {
-      report("当前浏览器不支持 Web Bluetooth，仍可设计排版并存图；打印请使用 Chrome / Edge。", "error");
+      report("当前浏览器不支持蓝牙", "error");
     }
   }
   syncAllUI();
