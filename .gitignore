@@ -1,0 +1,8 @@
+# Local vendor binary (never commit)
+HPRT HMark Services.exe
+*.exe
+
+# OS / editor / logs / dependencies
+.DS_Store
+*.log
+node_modules/

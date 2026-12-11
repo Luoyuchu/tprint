@@ -1,0 +1,882 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="汉印 HPRT M1 蓝牙热敏标签在线排版工作室：自由排版、分格裁剪、14 种热敏图像算法全景对比、FF03 流控无接缝高速打印与纸仓精准偏移校准。">
+  <meta name="theme-color" content="#FF6B8E">
+  <title>汉印 M1 标签工作室</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23FF6B8E'/%3E%3Crect x='6' y='8' width='20' height='16' rx='3' fill='none' stroke='%231B1C22' stroke-width='2.2'/%3E%3Cline x1='6' y1='16' x2='26' y2='16' stroke='%231B1C22' stroke-width='2' stroke-dasharray='3 2.5'/%3E%3Cline x1='16' y1='8' x2='16' y2='24' stroke='%231B1C22' stroke-width='2' stroke-dasharray='3 2.5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script src="protocol.js" defer></script>
+  <script src="templates.js" defer></script>
+  <script src="renderer.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="2.5"></rect>
+            <line x1="3" y1="12" x2="21" y2="12" stroke-dasharray="3 2.5"></line>
+            <line x1="12" y1="4" x2="12" y2="20" stroke-dasharray="3 2.5"></line>
+          </svg>
+        </span>
+        <div>
+          <h1>汉印 M1 标签工作室</h1>
+        </div>
+      </div>
+
+      <div class="paper-bar" aria-label="纸张尺寸">
+        <label class="inline-field">
+          <span>宽</span>
+          <select id="width" aria-label="纸宽">
+            <option value="25">25 mm</option>
+            <option value="30">30 mm</option>
+            <option value="40" selected>40 mm</option>
+            <option value="50">50 mm</option>
+          </select>
+        </label>
+        <span class="sep">×</span>
+        <label class="inline-field">
+          <span>高</span>
+          <input id="height" type="number" min="20" max="80" value="30" step="1" required aria-label="纸高毫米">
+          <span class="unit">mm</span>
+        </label>
+        <div class="paper-presets" role="group" aria-label="常用纸张规格">
+          <button type="button" class="chip-btn" data-paper="40x30">40×30</button>
+          <button type="button" class="chip-btn" data-paper="50x30">50×30</button>
+          <button type="button" class="chip-btn" data-paper="40x60">40×60</button>
+          <button type="button" class="chip-btn" data-paper="30x20">30×20</button>
+        </div>
+      </div>
+
+      <div class="printer-bar">
+        <div id="status" class="status-pill" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="status-text">等待连接</span>
+        </div>
+        <button id="connect" type="button" class="btn">连接打印机</button>
+        <button id="test" type="button" class="btn btn-ghost" disabled title="打印一张蓝牙测试标签">测试页</button>
+        <label class="copies-field" title="连续打印份数">
+          <input id="copies" type="number" min="1" max="20" value="1" step="1" aria-label="打印份数">
+          <span>张</span>
+        </label>
+        <button id="print" type="button" class="btn btn-primary" disabled>打印标签</button>
+      </div>
+    </header>
+
+    <!-- 3-Pane Workspace -->
+    <div class="studio">
+      <!-- Left Sidebar: Templates, Cut-Grid & Elements -->
+      <aside class="panel panel-left" aria-label="模板与元素面板">
+        <div class="segmented-tabs" role="tablist">
+          <button type="button" class="tab-btn is-active" data-tab="templates" role="tab" aria-selected="true">分格与模板</button>
+          <button type="button" class="tab-btn" data-tab="elements" role="tab" aria-selected="false">添加与图层</button>
+        </div>
+
+        <!-- Tab 1: Cut-Grid & Templates -->
+        <div class="panel-body" id="tab-templates">
+          <section class="card-section">
+            <div class="section-head">
+              <h2>快速分格裁剪</h2>
+              <label class="switch-mini" title="开启或关闭分格裁剪线">
+                <input type="checkbox" id="grid-enabled">
+                <span>分格线</span>
+              </label>
+            </div>
+            <p class="section-hint">把一张大贴纸切成多个小标签，支持虚线 / 角标裁剪。</p>
+
+            <div class="quick-grid-chips" id="quick-grid-chips"></div>
+
+            <div class="grid-dims-row">
+              <label class="compact-field">
+                <span>行数</span>
+                <input type="number" id="grid-rows" min="1" max="6" value="2" step="1">
+              </label>
+              <label class="compact-field">
+                <span>列数</span>
+                <input type="number" id="grid-cols" min="1" max="6" value="3" step="1">
+              </label>
+              <button type="button" id="apply-custom-grid" class="btn btn-sm">应用分格</button>
+            </div>
+
+            <div id="grid-meta" class="meta-banner" hidden></div>
+
+            <div id="grid-style-controls" class="sub-box" hidden>
+              <div class="field-grid-2">
+                <label class="compact-field">
+                  <span>裁剪线</span>
+                  <select id="grid-line-style">
+                    <option value="dashed">虚线裁剪</option>
+                    <option value="dotted">细点线</option>
+                    <option value="solid">实线边框</option>
+                    <option value="marks">仅十字角标</option>
+                    <option value="none">不打印线</option>
+                  </select>
+                </label>
+                <label class="compact-field">
+                  <span>线条深浅</span>
+                  <select id="grid-line-tone">
+                    <option value="black">纯黑</option>
+                    <option value="mid">中灰</option>
+                    <option value="light">浅灰</option>
+                    <option value="pale">极浅灰</option>
+                  </select>
+                </label>
+              </div>
+              <div class="field-grid-2">
+                <label class="compact-field">
+                  <span>线宽</span>
+                  <select id="grid-line-width">
+                    <option value="1">1 px (细)</option>
+                    <option value="2">2 px (粗)</option>
+                  </select>
+                </label>
+                <label class="compact-field">
+                  <span>边距 (mm)</span>
+                  <input type="number" id="grid-margin" min="0" max="8" step="0.5" value="1.2">
+                </label>
+              </div>
+              <div class="field-grid-2">
+                <label class="compact-field">
+                  <span>格距 (mm)</span>
+                  <input type="number" id="grid-gap" min="0" max="5" step="0.5" value="0">
+                </label>
+                <label class="check-label check-align-bottom">
+                  <input type="checkbox" id="grid-outer-border">
+                  <span>打印外框线</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Quick Cell Text Editor -->
+            <div id="cell-editor-section" class="sub-box" hidden>
+              <div class="section-head">
+                <h3>各格快速填字</h3>
+                <span class="mini-hint">Tab 切换下一格</span>
+              </div>
+              <div class="cell-actions">
+                <button type="button" id="btn-batch-fill" class="btn btn-xs">批量按行填</button>
+                <button type="button" id="btn-sync-first" class="btn btn-xs" title="把第 1 格文字和样式复制到所有格子">同步第1格</button>
+                <button type="button" id="btn-reset-cells" class="btn btn-xs" title="把所有格子文字归位居中">居中归位</button>
+                <button type="button" id="btn-clear-cells" class="btn btn-xs">清空</button>
+              </div>
+              <div id="cell-inputs-grid" class="cell-inputs-grid"></div>
+            </div>
+          </section>
+
+          <section class="card-section">
+            <div class="section-head">
+              <h2>内置模板</h2>
+            </div>
+            <div id="builtin-templates-list" class="template-list"></div>
+          </section>
+
+          <section class="card-section">
+            <div class="section-head">
+              <h2>我的模板</h2>
+              <div class="btn-row-tight">
+                <button type="button" id="btn-save-template" class="btn btn-xs btn-primary">存当前</button>
+                <button type="button" id="btn-import-template" class="btn btn-xs">导入</button>
+                <button type="button" id="btn-export-template" class="btn btn-xs">导出</button>
+              </div>
+            </div>
+            <div id="custom-templates-list" class="template-list"></div>
+          </section>
+        </div>
+
+        <!-- Tab 2: Add Elements & Layers -->
+        <div class="panel-body" id="tab-elements" hidden>
+          <section class="card-section">
+            <div class="section-head">
+              <h2>添加元素</h2>
+            </div>
+            <div class="add-grid">
+              <button type="button" class="add-tile" data-add="text">
+                <strong>T</strong>
+                <span>文本框</span>
+              </button>
+              <button type="button" class="add-tile" data-add="image">
+                <strong>图</strong>
+                <span>插入图片</span>
+              </button>
+              <button type="button" class="add-tile" data-add="roundRect">
+                <strong>▢</strong>
+                <span>圆角边框</span>
+              </button>
+              <button type="button" class="add-tile" data-add="rect">
+                <strong>□</strong>
+                <span>直角边框</span>
+              </button>
+              <button type="button" class="add-tile" data-add="line">
+                <strong>—</strong>
+                <span>实线分割</span>
+              </button>
+              <button type="button" class="add-tile" data-add="dashedLine">
+                <strong>┄</strong>
+                <span>虚线分割</span>
+              </button>
+            </div>
+            <p class="section-hint">提示：可直接 <code>⌘V</code> 粘贴截图或拖拽图片到画布。</p>
+          </section>
+
+          <section class="card-section">
+            <div class="section-head">
+              <h2>快捷符号</h2>
+              <span class="mini-hint">点击添加</span>
+            </div>
+            <div class="symbol-grid" id="symbol-grid">
+              <button type="button" class="symbol-btn" data-symbol="✂">✂</button>
+              <button type="button" class="symbol-btn" data-symbol="→">→</button>
+              <button type="button" class="symbol-btn" data-symbol="←">←</button>
+              <button type="button" class="symbol-btn" data-symbol="↑">↑</button>
+              <button type="button" class="symbol-btn" data-symbol="↓">↓</button>
+              <button type="button" class="symbol-btn" data-symbol="★">★</button>
+              <button type="button" class="symbol-btn" data-symbol="⚡">⚡</button>
+              <button type="button" class="symbol-btn" data-symbol="✓">✓</button>
+              <button type="button" class="symbol-btn" data-symbol="⚠">⚠</button>
+              <button type="button" class="symbol-btn" data-symbol="☎">☎</button>
+              <button type="button" class="symbol-btn" data-symbol="①">①</button>
+              <button type="button" class="symbol-btn" data-symbol="②">②</button>
+              <button type="button" class="symbol-btn" data-symbol="③">③</button>
+              <button type="button" class="symbol-btn" data-symbol="④">④</button>
+            </div>
+          </section>
+
+          <section class="card-section">
+            <div class="section-head">
+              <h2>图层列表</h2>
+              <span id="layer-count" class="mini-hint">0 项</span>
+            </div>
+            <div id="layers-list" class="layers-list"></div>
+          </section>
+        </div>
+      </aside>
+
+      <!-- Center Stage: Interactive Label Canvas -->
+      <section class="stage" aria-label="标签画布工作区">
+        <div class="stage-toolbar">
+          <div class="tool-group">
+            <button type="button" id="tb-add-text" class="btn btn-sm">+ 文字</button>
+            <button type="button" id="tb-add-image" class="btn btn-sm">+ 图片</button>
+            <span class="divider"></span>
+            <button type="button" id="tb-undo" class="btn btn-sm btn-icon" title="撤销 (⌘Z)" disabled>↶</button>
+            <button type="button" id="tb-redo" class="btn btn-sm btn-icon" title="重做 (⌘⇧Z)" disabled>↷</button>
+            <button type="button" id="tb-dup" class="btn btn-sm btn-icon" title="复制选中 (⌘D)" disabled>⧉</button>
+            <button type="button" id="tb-del" class="btn btn-sm btn-icon btn-danger-ghost" title="删除选中 (Delete)" disabled>✕</button>
+          </div>
+
+          <div class="tool-group align-group" id="align-group" aria-label="对齐工具">
+            <button type="button" class="btn btn-sm btn-icon" data-align="left" title="左对齐" disabled>⇤</button>
+            <button type="button" class="btn btn-sm btn-icon" data-align="centerX" title="水平居中" disabled>↔</button>
+            <button type="button" class="btn btn-sm btn-icon" data-align="right" title="右对齐" disabled>⇥</button>
+            <button type="button" class="btn btn-sm btn-icon" data-align="top" title="顶对齐" disabled>⤒</button>
+            <button type="button" class="btn btn-sm btn-icon" data-align="centerY" title="垂直居中" disabled>↕</button>
+            <button type="button" class="btn btn-sm btn-icon" data-align="bottom" title="底对齐" disabled>⤓</button>
+          </div>
+
+          <div class="tool-group">
+            <label class="toggle-pill" title="查看打印机最终输出的 1-bit 黑白点阵效果">
+              <input type="checkbox" id="opt-thermal" checked>
+              <span>黑白热敏</span>
+            </label>
+            <label class="toggle-pill" title="拖拽时自动吸附画布与格子中心线">
+              <input type="checkbox" id="opt-snap" checked>
+              <span>吸附</span>
+            </label>
+            <label class="toggle-pill" title="显示底部约 2.2 mm 间隙裁切安全参考线（不打印）">
+              <input type="checkbox" id="opt-safe-zone" checked>
+              <span>安全区</span>
+            </label>
+            <div class="zoom-group">
+              <button type="button" id="zoom-out" class="btn btn-sm btn-icon" title="缩小">−</button>
+              <button type="button" id="zoom-fit" class="btn btn-sm zoom-label" title="自动适配窗口">200%</button>
+              <button type="button" id="zoom-in" class="btn btn-sm btn-icon" title="放大">+</button>
+            </div>
+            <button type="button" id="btn-export-png" class="btn btn-sm" title="导出当前标签为 PNG 图片">存图</button>
+          </div>
+        </div>
+
+        <div id="viewport" class="viewport">
+          <div id="board-wrap" class="board-wrap">
+            <div class="ruler-corner" id="ruler-corner">mm</div>
+            <canvas id="ruler-top" class="ruler-top"></canvas>
+            <canvas id="ruler-left" class="ruler-left"></canvas>
+            <div id="paper-surface" class="paper-surface">
+              <canvas id="label" aria-label="标签黑白预览"></canvas>
+              <svg id="overlay-svg" class="overlay-svg" aria-hidden="true"></svg>
+              <div id="handles-layer" class="handles-layer"></div>
+              <textarea id="inline-editor" class="inline-editor" hidden></textarea>
+              <div id="hud-badge" class="hud-badge" hidden></div>
+            </div>
+          </div>
+          <div id="drop-overlay" class="drop-overlay" hidden>松手以插入图片或导入模板 JSON</div>
+        </div>
+
+        <div class="stage-footer">
+          <div id="canvas-stats" class="canvas-stats">40 × 30 mm · 320 × 240 px</div>
+          <p id="preview-error" class="preview-error" role="alert" hidden></p>
+          <div class="shortcut-hint">双击文字编辑 · 拖拽四角放大 · 顶部圆点旋转 · 方向键微调</div>
+        </div>
+      </section>
+
+      <!-- Right Sidebar: Properties Inspector -->
+      <aside class="panel panel-right" aria-label="属性检查器">
+        <div class="inspector-head">
+          <h2 id="inspector-title">画布设置</h2>
+          <span id="inspector-badge" class="badge">全局</span>
+        </div>
+
+        <div class="panel-body">
+          <!-- No selection: Global Canvas Settings -->
+          <div id="inspector-canvas" class="inspector-pane">
+            <section class="card-section">
+              <h3>硬件打印浓度 &amp; 热敏阈值</h3>
+              <label class="slider-field">
+                <div class="slider-head">
+                  <span>硬件加热浓度 (M1: 35–95)</span>
+                  <strong id="val-hw-concentration">75</strong>
+                </div>
+                <input type="range" id="hw-concentration" min="35" max="95" value="75" step="1">
+              </label>
+              <p class="section-hint">直接下发 M1 底层 <code>setc</code> 指令调节热敏头加热强度（默认 75）。印灰阶/细图建议 60–75，印极小字可调高到 80–90。</p>
+
+              <label class="slider-field">
+                <div class="slider-head">
+                  <span>软件黑白阈值</span>
+                  <strong id="val-global-threshold">170</strong>
+                </div>
+                <input type="range" id="global-threshold" min="90" max="225" value="170" step="1">
+              </label>
+              <p class="section-hint">控制抗锯齿边缘变黑的敏感度（默认 170）。</p>
+            </section>
+
+            <section class="card-section">
+              <div class="section-head">
+                <h3>打印偏移校准</h3>
+                <button type="button" id="btn-reset-cal" class="link-btn">恢复默认校准</button>
+              </div>
+              <label class="compact-field">
+                <span>纸仓基准</span>
+                <select id="cal-align">
+                  <option value="right">靠右 · M1 默认</option>
+                  <option value="center">居中</option>
+                  <option value="left">靠左</option>
+                </select>
+              </label>
+              <div class="field-grid-2">
+                <label class="compact-field">
+                  <span>水平偏移 X (mm)</span>
+                  <input type="number" id="cal-offset-x" min="-6" max="6" step="0.5" value="0">
+                </label>
+                <label class="compact-field">
+                  <span>垂直偏移 Y (mm)</span>
+                  <input type="number" id="cal-offset-y" min="-4" max="6" step="0.5" value="0">
+                </label>
+              </div>
+              <div id="cal-summary" class="cal-summary">靠右基准 · 自动居中补白到 384 点</div>
+              <p class="section-hint">M1 纸仓靠右限位，默认自动补白右对齐以消除偏左裁切；间隙纸顶部自带约 2.2 mm 起印留白，满版排版请留意<span class="safe-zone-note">底部安全区</span>参考线。</p>
+            </section>
+
+            <section class="card-section">
+              <h3>快捷操作</h3>
+              <div class="stack-btns">
+                <button type="button" class="btn" id="empty-add-text">+ 添加自由文字</button>
+                <button type="button" class="btn" id="empty-add-image">+ 插入图片 / Logo</button>
+                <button type="button" class="btn btn-danger-ghost" id="empty-clear-all">清空当前画布</button>
+              </div>
+            </section>
+
+            <section class="card-section tips-card">
+              <h3>操作技巧</h3>
+              <ul>
+                <li><strong>拖拽移动：</strong>在画布上按住元素拖动，支持磁吸对齐</li>
+                <li><strong>放大缩小：</strong>拖四角控制点等比缩放文字或图片</li>
+                <li><strong>旋转倾斜：</strong>拖顶部粉色圆点旋转，或在选中后调倾斜角</li>
+                <li><strong>分格裁剪：</strong>在左侧选 <code>2×3</code> 等格数即可一键切小标</li>
+                <li><strong>自定义模板：</strong>调好后点「存当前」或「导出」JSON 模板</li>
+              </ul>
+            </section>
+          </div>
+
+          <!-- Text Element Inspector -->
+          <div id="inspector-text" class="inspector-pane" hidden>
+            <section class="card-section">
+              <div class="section-head">
+                <h3>文字内容</h3>
+                <span id="text-cell-tag" class="badge badge-accent" hidden></span>
+              </div>
+              <textarea id="prop-text" rows="3" placeholder="输入标签文字，支持回车换行"></textarea>
+            </section>
+
+            <section class="card-section">
+              <h3>字体与样式</h3>
+              <div class="field-grid-2">
+                <label class="compact-field">
+                  <span>字体</span>
+                  <select id="prop-font">
+                    <option value="system">苹方 / 黑体</option>
+                    <option value="song">宋体</option>
+                    <option value="kai">楷体</option>
+                    <option value="mono">等宽字体</option>
+                  </select>
+                </label>
+                <label class="compact-field">
+                  <span>字重</span>
+                  <select id="prop-weight">
+                    <option value="400">常规</option>
+                    <option value="500">中等</option>
+                    <option value="600">半粗</option>
+                    <option value="700">粗体</option>
+                    <option value="800">特粗</option>
+                  </select>
+                </label>
+              </div>
+
+              <label class="slider-field">
+                <div class="slider-head">
+                  <span>字号 (px)</span>
+                  <input type="number" id="prop-fontsize-num" class="mini-num" min="8" max="140" step="1">
+                </div>
+                <input type="range" id="prop-fontsize" min="9" max="96" step="1">
+              </label>
+
+              <div class="style-toggles" role="group" aria-label="文字样式开关">
+                <button type="button" id="prop-italic" class="toggle-btn" title="斜体"><em>I</em> 斜体</button>
+                <button type="button" id="prop-underline" class="toggle-btn" title="下划线"><u>U</u> 下划线</button>
+                <button type="button" id="prop-vertical" class="toggle-btn" title="竖排文字">竖排</button>
+                <button type="button" id="prop-invert" class="toggle-btn" title="白字黑底反色标签">反色</button>
+                <button type="button" id="prop-border" class="toggle-btn" title="添加文字外框">边框</button>
+                <button type="button" id="prop-autofit" class="toggle-btn" title="字多时自动缩小以适配方框">自动缩字</button>
+              </div>
+
+              <div class="align-segmented" id="prop-text-align" role="group" aria-label="文字对齐">
+                <button type="button" data-val="left">左对齐</button>
+                <button type="button" data-val="center">居中</button>
+                <button type="button" data-val="right">右对齐</button>
+              </div>
+
+              <div class="tone-group">
+                <span class="tone-label">文字灰阶 (实测热敏 5 阶)</span>
+                <div class="tone-swatches" id="prop-text-tone" role="group" aria-label="文字灰度">
+                  <button type="button" class="tone-swatch" data-tone="black" title="纯黑 (100%)"><i style="background:#000"></i>黑</button>
+                  <button type="button" class="tone-swatch" data-tone="dark" title="深灰 (竖纹 ~72%)"><i style="background:#474747"></i>深灰</button>
+                  <button type="button" class="tone-swatch" data-tone="mid" title="中灰 (横纹 ~50%)"><i style="background:#7e7e7e"></i>中灰</button>
+                  <button type="button" class="tone-swatch" data-tone="light" title="浅灰 (25% 点阵)"><i style="background:#b5b5b5"></i>浅灰</button>
+                  <button type="button" class="tone-swatch" data-tone="pale" title="极浅灰 (12.5% 点阵)"><i style="background:#dadada"></i>极浅</button>
+                </div>
+              </div>
+
+              <div class="tone-group">
+                <span class="tone-label">文字底纹灰阶</span>
+                <div class="tone-swatches tone-swatches-6" id="prop-text-bgtone" role="group" aria-label="文字底纹灰度">
+                  <button type="button" class="tone-swatch" data-bgtone="none" title="无底纹"><i class="swatch-none"></i>无</button>
+                  <button type="button" class="tone-swatch" data-bgtone="pale" title="极浅灰底纹"><i style="background:#dadada"></i>极浅</button>
+                  <button type="button" class="tone-swatch" data-bgtone="light" title="浅灰底纹"><i style="background:#b5b5b5"></i>浅灰</button>
+                  <button type="button" class="tone-swatch" data-bgtone="mid" title="中灰底纹"><i style="background:#7e7e7e"></i>中灰</button>
+                  <button type="button" class="tone-swatch" data-bgtone="dark" title="深灰底纹"><i style="background:#474747"></i>深灰</button>
+                  <button type="button" class="tone-swatch" data-bgtone="black" title="纯黑反色白字"><i style="background:#000"></i>黑底</button>
+                </div>
+              </div>
+
+              <div class="field-grid-2">
+                <label class="compact-field">
+                  <span>行距</span>
+                  <input type="number" id="prop-lineheight" min="0.85" max="2.4" step="0.05">
+                </label>
+                <label class="compact-field">
+                  <span>字距 (px)</span>
+                  <input type="number" id="prop-letterspacing" min="-2" max="14" step="0.5">
+                </label>
+              </div>
+            </section>
+
+            <section class="card-section" id="transform-section-text">
+              <div class="section-head">
+                <h3>旋转、倾斜与位置</h3>
+                <button type="button" id="btn-reset-text-transform" class="link-btn">归正角度</button>
+              </div>
+
+              <label class="slider-field">
+                <div class="slider-head">
+                  <span>旋转角度</span>
+                  <div class="num-unit">
+                    <input type="number" id="prop-rotation-num" class="mini-num" min="-180" max="180" step="1">
+                    <span>°</span>
+                  </div>
+                </div>
+                <input type="range" id="prop-rotation" min="-180" max="180" step="1">
+              </label>
+              <div class="quick-angles">
+                <button type="button" class="chip-btn" data-rot="-90">-90°</button>
+                <button type="button" class="chip-btn" data-rot="-15">-15°</button>
+                <button type="button" class="chip-btn" data-rot="0">0°</button>
+                <button type="button" class="chip-btn" data-rot="15">+15°</button>
+                <button type="button" class="chip-btn" data-rot="90">+90°</button>
+                <button type="button" class="chip-btn" data-rot="180">180°</button>
+              </div>
+
+              <label class="slider-field">
+                <div class="slider-head">
+                  <span>水平倾斜 (斜切 X)</span>
+                  <div class="num-unit">
+                    <input type="number" id="prop-skewx-num" class="mini-num" min="-45" max="45" step="1">
+                    <span>°</span>
+                  </div>
+                </div>
+                <input type="range" id="prop-skewx" min="-45" max="45" step="1">
+              </label>
+
+              <label class="slider-field">
+                <div class="slider-head">
+                  <span>垂直倾斜 (斜切 Y)</span>
+                  <div class="num-unit">
+                    <input type="number" id="prop-skewy-num" class="mini-num" min="-30" max="30" step="1">
+                    <span>°</span>
+                  </div>
+                </div>
+                <input type="range" id="prop-skewy" min="-30" max="30" step="1">
+              </label>
+
+              <div class="field-grid-2">
+                <label class="compact-field">
+                  <span>中心 X (mm)</span>
+                  <input type="number" id="prop-x" step="0.5">
+                </label>
+                <label class="compact-field">
+                  <span>中心 Y (mm)</span>
+                  <input type="number" id="prop-y" step="0.5">
+                </label>
+                <label class="compact-field">
+                  <span>框宽 (mm)</span>
+                  <input type="number" id="prop-w" min="2" step="0.5">
+                </label>
+                <label class="compact-field">
+                  <span>框高 (mm)</span>
+                  <input type="number" id="prop-h" min="2" step="0.5">
+                </label>
+              </div>
+
+              <div class="btn-row-wrap">
+                <button type="button" id="btn-center-cell" class="btn btn-xs" hidden>归位到格子</button>
+                <button type="button" id="btn-center-paper" class="btn btn-xs">画布居中</button>
+                <button type="button" id="btn-dup-el" class="btn btn-xs">复制</button>
+                <button type="button" id="btn-del-el" class="btn btn-xs btn-danger-ghost">删除</button>
+              </div>
+            </section>
+          </div>
+
+          <!-- Image Element Inspector -->
+          <div id="inspector-image" class="inspector-pane" hidden>
+            <section class="card-section">
+              <div class="section-head">
+                <h3>热敏图像效果</h3>
+                <div class="btn-row-tight">
+                  <button type="button" id="btn-compare-img" class="btn btn-xs btn-primary">对比全部算法</button>
+                  <button type="button" id="btn-replace-image" class="btn btn-xs">更换图片</button>
+                </div>
+              </div>
+
+              <label class="compact-field">
+                <span>抖动 / 风格化算法</span>
+                <select id="img-mode">
+                  <optgroup label="精细抖动算法 (9)">
+                    <option value="lineartAtkinson">线稿增强 + Atkinson (动漫强推)</option>
+                    <option value="atkinson">Atkinson 精锐抖动 (通用推荐)</option>
+                    <option value="blueNoise">蓝噪声 Void-and-Cluster (抗晕染)</option>
+                    <option value="stucki">Stucki 12 邻域蛇形 (细腻质感)</option>
+                    <option value="floyd">蛇形防发黑 Floyd (照片渐变)</option>
+                    <option value="halftone45">45° 聚簇圆点网屏 (印刷风)</option>
+                    <option value="bayer">8×8 漫画有序网点 (规则颗粒)</option>
+                    <option value="thermal5">无条纹 5 阶平涂 (简笔画/Logo)</option>
+                    <option value="threshold">纯黑白二值阈值 (二维码/线稿)</option>
+                  </optgroup>
+                  <optgroup label="风格化艺术 (5)">
+                    <option value="manga">日漫网点 + 浓墨描边</option>
+                    <option value="lineart">动漫纯线稿 (XDoG 钢笔风)</option>
+                    <option value="woodcut">铜版木刻 · 交叉排线</option>
+                    <option value="linocut">复古橡皮章 / 剪纸版画</option>
+                    <option value="engraving">钞票雕版横纹</option>
+                  </optgroup>
+                </select>
+              </label>
+
+              <label class="slider-field">
+                <div class="slider-head">
+                  <span>亮度 / 阈值</span>
+                  <strong id="val-img-threshold">170</strong>
+                </div>
+                <input type="range" id="img-threshold" min="30" max="235" step="1">
+              </label>
+
+              <label class="slider-field">
+                <div class="slider-head">
+                  <span>对比度</span>
+                  <strong id="val-img-contrast">0</strong>
+                </div>
+                <input type="range" id="img-contrast" min="-80" max="80" step="1">
+              </label>
+
+              <div class="inline-checks">
+                <label class="check-label" title="轻度锐化五官、发丝与线条边缘，提升 203 DPI 辨识度">
+                  <input type="checkbox" id="img-sharpen" checked>
+                  <span>边缘锐化</span>
+                </label>
+                <label class="check-label">
+                  <input type="checkbox" id="img-invert">
+                  <span>反色</span>
+                </label>
+                <label class="check-label">
+                  <input type="checkbox" id="img-lock-aspect" checked>
+                  <span>锁定比例</span>
+                </label>
+              </div>
+
+              <div class="btn-row-wrap">
+                <button type="button" id="btn-img-fit" class="btn btn-xs">适应画布</button>
+                <button type="button" id="btn-img-center" class="btn btn-xs">画布居中</button>
+              </div>
+            </section>
+
+            <section class="card-section">
+              <div class="section-head">
+                <h3>旋转、倾斜与尺寸</h3>
+                <button type="button" id="btn-reset-img-transform" class="link-btn">归正角度</button>
+              </div>
+
+              <label class="slider-field">
+                <div class="slider-head">
+                  <span>旋转角度</span>
+                  <div class="num-unit">
+                    <input type="number" id="img-rotation-num" class="mini-num" min="-180" max="180" step="1">
+                    <span>°</span>
+                  </div>
+                </div>
+                <input type="range" id="img-rotation" min="-180" max="180" step="1">
+              </label>
+
+              <label class="slider-field">
+                <div class="slider-head">
+                  <span>水平倾斜 (斜切 X)</span>
+                  <div class="num-unit">
+                    <input type="number" id="img-skewx-num" class="mini-num" min="-45" max="45" step="1">
+                    <span>°</span>
+                  </div>
+                </div>
+                <input type="range" id="img-skewx" min="-45" max="45" step="1">
+              </label>
+
+              <div class="field-grid-2">
+                <label class="compact-field">
+                  <span>中心 X (mm)</span>
+                  <input type="number" id="img-x" step="0.5">
+                </label>
+                <label class="compact-field">
+                  <span>中心 Y (mm)</span>
+                  <input type="number" id="img-y" step="0.5">
+                </label>
+                <label class="compact-field">
+                  <span>宽 (mm)</span>
+                  <input type="number" id="img-w" min="2" step="0.5">
+                </label>
+                <label class="compact-field">
+                  <span>高 (mm)</span>
+                  <input type="number" id="img-h" min="2" step="0.5">
+                </label>
+              </div>
+
+              <div class="btn-row-wrap">
+                <button type="button" id="btn-dup-img" class="btn btn-xs">复制</button>
+                <button type="button" id="btn-del-img" class="btn btn-xs btn-danger-ghost">删除</button>
+              </div>
+            </section>
+          </div>
+
+          <!-- Shape Element Inspector -->
+          <div id="inspector-shape" class="inspector-pane" hidden>
+            <section class="card-section">
+              <h3>图形样式</h3>
+              <label class="compact-field">
+                <span>类型</span>
+                <select id="shp-type">
+                  <option value="roundRect">圆角边框</option>
+                  <option value="rect">直角边框</option>
+                  <option value="filledRect">实心黑块</option>
+                  <option value="line">实线</option>
+                  <option value="dashedLine">虚线</option>
+                </select>
+              </label>
+              <div class="field-grid-2">
+                <label class="compact-field">
+                  <span>线宽 (px)</span>
+                  <input type="number" id="shp-stroke" min="1" max="10" step="0.5">
+                </label>
+                <label class="compact-field">
+                  <span>圆角 (px)</span>
+                  <input type="number" id="shp-radius" min="0" max="40" step="1">
+                </label>
+              </div>
+              <div class="tone-group">
+                <span class="tone-label">图形灰阶 (实测热敏 5 阶)</span>
+                <div class="tone-swatches" id="prop-shp-tone" role="group" aria-label="图形灰度">
+                  <button type="button" class="tone-swatch" data-tone="black" title="纯黑 (100%)"><i style="background:#000"></i>黑</button>
+                  <button type="button" class="tone-swatch" data-tone="dark" title="深灰 (竖纹 ~72%)"><i style="background:#474747"></i>深灰</button>
+                  <button type="button" class="tone-swatch" data-tone="mid" title="中灰 (横纹 ~50%)"><i style="background:#7e7e7e"></i>中灰</button>
+                  <button type="button" class="tone-swatch" data-tone="light" title="浅灰 (25% 点阵)"><i style="background:#b5b5b5"></i>浅灰</button>
+                  <button type="button" class="tone-swatch" data-tone="pale" title="极浅灰 (12.5% 点阵)"><i style="background:#dadada"></i>极浅</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="card-section">
+              <div class="section-head">
+                <h3>旋转、倾斜与尺寸</h3>
+                <button type="button" id="btn-reset-shp-transform" class="link-btn">归正角度</button>
+              </div>
+              <label class="slider-field">
+                <div class="slider-head">
+                  <span>旋转角度</span>
+                  <div class="num-unit">
+                    <input type="number" id="shp-rotation-num" class="mini-num" min="-180" max="180" step="1">
+                    <span>°</span>
+                  </div>
+                </div>
+                <input type="range" id="shp-rotation" min="-180" max="180" step="1">
+              </label>
+              <label class="slider-field">
+                <div class="slider-head">
+                  <span>水平倾斜 (斜切 X)</span>
+                  <div class="num-unit">
+                    <input type="number" id="shp-skewx-num" class="mini-num" min="-45" max="45" step="1">
+                    <span>°</span>
+                  </div>
+                </div>
+                <input type="range" id="shp-skewx" min="-45" max="45" step="1">
+              </label>
+              <div class="field-grid-2">
+                <label class="compact-field">
+                  <span>中心 X (mm)</span>
+                  <input type="number" id="shp-x" step="0.5">
+                </label>
+                <label class="compact-field">
+                  <span>中心 Y (mm)</span>
+                  <input type="number" id="shp-y" step="0.5">
+                </label>
+                <label class="compact-field">
+                  <span>宽 (mm)</span>
+                  <input type="number" id="shp-w" min="1" step="0.5">
+                </label>
+                <label class="compact-field">
+                  <span>高 (mm)</span>
+                  <input type="number" id="shp-h" min="1" step="0.5">
+                </label>
+              </div>
+              <div class="btn-row-wrap">
+                <button type="button" id="btn-dup-shp" class="btn btn-xs">复制</button>
+                <button type="button" id="btn-del-shp" class="btn btn-xs btn-danger-ghost">删除</button>
+              </div>
+            </section>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Hidden file inputs -->
+  <input id="file-image" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden>
+  <input id="file-template" type="file" accept="application/json,.json" hidden>
+
+  <!-- Modal: Batch Fill Grid Cells -->
+  <dialog id="modal-batch" class="modal">
+    <form method="dialog" class="modal-card">
+      <div class="modal-head">
+        <h3>批量按行填充格子</h3>
+        <button type="button" class="btn-close" data-close-modal="modal-batch" aria-label="关闭">✕</button>
+      </div>
+      <p class="section-hint">每一行对应一个小格子（按从左到右、从上到下顺序）。用 <code>|</code> 可在同一格内换行，例如 <code>线缆|客厅</code>。</p>
+      <textarea id="batch-textarea" rows="8" placeholder="充电器&#10;耳机&#10;显示器&#10;网线&#10;鼠标&#10;备件"></textarea>
+      <div class="modal-helper-row">
+        <span id="batch-count" class="mini-hint">0 / 6 格</span>
+        <div class="btn-row-tight">
+          <button type="button" id="batch-gen-numbers" class="btn btn-xs">填充序号 1..N</button>
+          <button type="button" id="batch-gen-letters" class="btn btn-xs">填充 A..Z</button>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" data-close-modal="modal-batch">取消</button>
+        <button type="button" id="batch-confirm" class="btn btn-primary">应用到所有格子</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal: Full-Screen Image Algorithm Comparison Picker -->
+  <dialog id="modal-img-compare" class="modal modal-compare">
+    <div class="modal-card modal-compare-card">
+      <div class="modal-head">
+        <div class="compare-title-row">
+          <h3>图片算法全景对比</h3>
+          <span id="compare-meta" class="badge badge-accent">点击任意卡片立即应用</span>
+        </div>
+        <div class="compare-head-right">
+          <div class="compare-filters" id="compare-filters" role="group" aria-label="算法分类筛选">
+            <button type="button" class="chip-btn is-active" data-filter="all">全部 (14)</button>
+            <button type="button" class="chip-btn" data-filter="dither">精细抖动 (9)</button>
+            <button type="button" class="chip-btn" data-filter="style">风格化艺术 (5)</button>
+          </div>
+          <button type="button" class="btn-close" data-close-modal="modal-img-compare" aria-label="关闭">✕</button>
+        </div>
+      </div>
+
+      <div class="compare-toolbar">
+        <label class="compare-slider">
+          <span>亮度/阈值 <strong id="cmp-val-threshold">170</strong></span>
+          <input type="range" id="cmp-threshold" min="30" max="235" value="170" step="1">
+        </label>
+        <label class="compare-slider">
+          <span>对比度 <strong id="cmp-val-contrast">0</strong></span>
+          <input type="range" id="cmp-contrast" min="-80" max="80" value="0" step="1">
+        </label>
+        <label class="check-label">
+          <input type="checkbox" id="cmp-sharpen" checked>
+          <span>边缘锐化</span>
+        </label>
+        <label class="check-label">
+          <input type="checkbox" id="cmp-invert">
+          <span>反色</span>
+        </label>
+        <label class="check-label compare-auto-opt" title="下次插入或粘贴图片时自动弹出全屏对比">
+          <input type="checkbox" id="cmp-auto-open" checked>
+          <span>传图自动对比</span>
+        </label>
+      </div>
+
+      <div id="compare-grid" class="compare-grid"></div>
+    </div>
+  </dialog>
+
+  <!-- Modal: Import / Export Template JSON -->
+  <dialog id="modal-json" class="modal">
+    <form method="dialog" class="modal-card">
+      <div class="modal-head">
+        <h3 id="modal-json-title">导入 / 编辑模板 JSON</h3>
+        <button type="button" class="btn-close" data-close-modal="modal-json" aria-label="关闭">✕</button>
+      </div>
+      <p class="section-hint">可选择本地 <code>.json</code> 模板文件，或直接粘贴模板 JSON 文本立即应用并保存到「我的模板」。</p>
+      <div class="modal-helper-row">
+        <button type="button" id="json-pick-file" class="btn btn-sm">选择本地 .json 文件</button>
+        <button type="button" id="json-copy" class="btn btn-sm">复制当前内容</button>
+      </div>
+      <textarea id="json-textarea" rows="11" spellcheck="false" placeholder='{"schemaVersion":1,"name":"我的模板",...}'></textarea>
+      <p id="json-error" class="preview-error" hidden></p>
+      <div class="modal-foot">
+        <button type="button" class="btn" data-close-modal="modal-json">关闭</button>
+        <button type="button" id="json-apply" class="btn btn-primary">应用并保存模板</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
