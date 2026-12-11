@@ -17,6 +17,7 @@
     text: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6V4h14v2"/><path d="M12 4v16"/><path d="M9 20h6"/></svg>',
     image: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.4"/><path d="M21 15.5l-5-4.5-6 6"/></svg>',
     shape: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="3"/></svg>',
+    doodle: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>',
     up: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg>',
     down: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
     eye: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.8-6 10-6 10 6 10 6-3.8 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.6"/></svg>',
@@ -88,6 +89,15 @@
       <path d="M6 12l8-6M32 6l8 6" stroke="#FF6B8E" stroke-width="2.4" stroke-linecap="round"/>
       <path d="M48 10v16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
       <rect x="42" y="29" width="13" height="6" rx="1.5" stroke="currentColor" stroke-width="1.2"/>
+    </svg>`,
+    filmCollage: `<svg viewBox="0 0 64 42" fill="none" aria-hidden="true">
+      <rect x="8" y="4" width="48" height="14" rx="1.5" fill="currentColor"/>
+      <rect x="13" y="7" width="38" height="8" fill="#fff"/>
+      <path d="M10.5 5.6h2m4 0h2m4 0h2m4 0h2m4 0h2m4 0h2m4 0h2m4 0h2M10.5 16.4h2m4 0h2m4 0h2m4 0h2m4 0h2m4 0h2m4 0h2m4 0h2" stroke="#fff" stroke-width="1.1" stroke-linecap="round"/>
+      <rect x="8" y="20" width="48" height="14" rx="1.5" fill="currentColor"/>
+      <rect x="13" y="23" width="38" height="8" fill="#fff"/>
+      <path d="M10.5 21.6h2m4 0h2m4 0h2m4 0h2m4 0h2m4 0h2m4 0h2m4 0h2M10.5 32.4h2m4 0h2m4 0h2m4 0h2m4 0h2m4 0h2m4 0h2m4 0h2" stroke="#fff" stroke-width="1.1" stroke-linecap="round"/>
+      <path d="M22 38h20" stroke="#FF6B8E" stroke-width="1.6" stroke-linecap="round"/>
     </svg>`,
     blank: `<svg viewBox="0 0 64 42" fill="none" aria-hidden="true">
       <rect x="8" y="6" width="48" height="30" rx="3" stroke="currentColor" stroke-width="1.3" stroke-dasharray="3 2.5" opacity="0.45"/>
@@ -172,9 +182,12 @@
   const widthSelect = $("width");
   const heightInput = $("height");
 
+  const stageSection = document.querySelector(".stage");
   const viewport = $("viewport");
   const paperSurface = $("paper-surface");
   const labelCanvas = $("label");
+  const drawLiveCanvas = $("draw-live-canvas");
+  const drawBar = $("draw-bar");
   const overlaySvg = $("overlay-svg");
   const handlesLayer = $("handles-layer");
   const inlineEditor = $("inline-editor");
@@ -280,6 +293,19 @@
   // Active pointer interaction on canvas
   let interaction = null;
 
+  // Freehand Draw / Doodle Mode state (Wacom pen pressure + mouse velocity taper)
+  let drawBrushSize = 3;
+  let drawBrushShade = 100;
+  let drawBrushDither = "atkinson";
+  const drawSession = {
+    active: false,
+    targetDoodleId: null,
+    createdNew: false,
+    beforeDoc: null,
+    addedCount: 0,
+    activeStroke: null, // { pointerId, points: [{x, y, p}], lastTime, lastX, lastY, lastP }
+  };
+
   // --- Helpers ---
 
   function report(message, type = "idle") {
@@ -342,6 +368,10 @@
   }
 
   function undo() {
+    if (drawSession.active) {
+      undoLastDrawStroke();
+      return;
+    }
     flushPendingHistory();
     if (!undoStack.length) return;
     redoStack.push(M1Templates.cloneDoc(doc));
@@ -354,6 +384,7 @@
   }
 
   function redo() {
+    if (drawSession.active) exitDrawMode();
     flushPendingHistory();
     if (!redoStack.length) return;
     undoStack.push(M1Templates.cloneDoc(doc));
@@ -736,6 +767,7 @@
 
   async function printLabel(isTest) {
     if (bleBusy || !transmitter || !printer?.gatt.connected) return;
+    if (drawSession.active) exitDrawMode();
     closeInlineEditor(true);
     bleBusy = true;
     updatePrinterControls();
@@ -833,6 +865,10 @@
     paperSurface.style.height = `${dispH}px`;
     labelCanvas.style.width = `${dispW}px`;
     labelCanvas.style.height = `${dispH}px`;
+    if (drawLiveCanvas) {
+      drawLiveCanvas.style.width = `${dispW}px`;
+      drawLiveCanvas.style.height = `${dispH}px`;
+    }
 
     $("zoom-fit").textContent = `${Math.round(zoom * 100)}%`;
     drawRulers(widthDots, heightDots, dispW, dispH);
@@ -1036,7 +1072,7 @@
     }
 
     // 3. Hover outline (when not selected)
-    if (hoveredId && hoveredId !== selectedId && !interaction) {
+    if (!drawSession.active && hoveredId && hoveredId !== selectedId && !interaction) {
       const hovered = doc.elements.find((e) => e.id === hoveredId);
       if (hovered && hovered.visible !== false) {
         const c = M1Renderer.getElementCorners(hovered);
@@ -1055,7 +1091,7 @@
 
     // 4. Selected element bounding box + interactive resize & rotate handles
     const sel = getSelected();
-    if (!sel || sel.visible === false || inlineEditingId === sel.id) return;
+    if (drawSession.active || !sel || sel.visible === false || inlineEditingId === sel.id) return;
 
     const c = M1Renderer.getElementCorners(sel);
     const pts = [c.nw, c.ne, c.se, c.sw].map((p) => `${p.x * zoom},${p.y * zoom}`).join(" ");
@@ -1133,6 +1169,273 @@
     hudBadge.hidden = true;
   }
 
+  // --- Freehand Draw / Doodle Mode ---
+
+  function updateDrawSizeDot() {
+    const dot = $("draw-size-dot");
+    if (!dot) return;
+    const px = M1Templates.clamp(Math.round(drawBrushSize * 1.15 + 3), 4, 15);
+    dot.style.width = `${px}px`;
+    dot.style.height = `${px}px`;
+    const g = Math.round(255 * (1 - drawBrushShade / 100));
+    dot.style.background = `rgb(${g}, ${g}, ${g})`;
+  }
+
+  function syncDrawBarUI() {
+    $("draw-size").value = String(drawBrushSize);
+    $("val-draw-size").textContent = `${drawBrushSize}px`;
+    $("draw-dither").checked = drawBrushDither !== "thermal5";
+    document.querySelectorAll("#draw-shades button[data-draw-shade]").forEach((b) => {
+      b.classList.toggle("is-active", Number(b.dataset.drawShade) === drawBrushShade);
+    });
+    $("btn-draw-undo").disabled = drawSession.addedCount <= 0;
+    $("tb-draw").classList.toggle("is-active", drawSession.active);
+    $("tb-draw").setAttribute("aria-pressed", String(drawSession.active));
+    document.querySelectorAll('[data-add="draw"]').forEach((b) => {
+      b.classList.toggle("is-active", drawSession.active);
+    });
+    updateDrawSizeDot();
+  }
+
+  function clearDrawLiveCanvas() {
+    const ctx = drawLiveCanvas.getContext("2d");
+    ctx.clearRect(0, 0, drawLiveCanvas.width, drawLiveCanvas.height);
+  }
+
+  function renderDrawLiveStroke() {
+    const active = drawSession.activeStroke;
+    const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
+    const dpr = window.devicePixelRatio || 1;
+    const dispW = Math.round(widthDots * zoom);
+    const dispH = Math.round(heightDots * zoom);
+    const targetW = Math.round(dispW * dpr);
+    const targetH = Math.round(dispH * dpr);
+    if (drawLiveCanvas.width !== targetW || drawLiveCanvas.height !== targetH) {
+      drawLiveCanvas.width = targetW;
+      drawLiveCanvas.height = targetH;
+    }
+    const ctx = drawLiveCanvas.getContext("2d");
+    ctx.clearRect(0, 0, targetW, targetH);
+    if (!active || active.points.length === 0) return;
+
+    const gray = Math.round(255 * (1 - drawBrushShade / 100));
+    const color = `rgb(${gray}, ${gray}, ${gray})`;
+    ctx.save();
+    ctx.scale(dpr * zoom, dpr * zoom);
+    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
+    M1Renderer.drawDoodleStrokePath(
+      ctx,
+      { points: active.points, size: drawBrushSize, shade: drawBrushShade, dither: drawBrushDither },
+      1
+    );
+    ctx.restore();
+  }
+
+  function enterDrawMode(existingDoodleId = null) {
+    if (drawSession.active) {
+      if (!existingDoodleId || existingDoodleId === drawSession.targetDoodleId) return;
+      exitDrawMode();
+    }
+    flushPendingHistory();
+    closeInlineEditor(true);
+
+    drawSession.active = true;
+    drawSession.beforeDoc = M1Templates.cloneDoc(doc);
+    drawSession.addedCount = 0;
+    drawSession.activeStroke = null;
+    drawSession.targetDoodleId = null;
+    drawSession.createdNew = false;
+
+    if (existingDoodleId) {
+      const target = doc.elements.find((e) => e.id === existingDoodleId && e.type === "doodle");
+      if (target) {
+        // Bake any non-uniform scale into local stroke coordinates before appending new strokes
+        const sx = Number.isFinite(Number(target.baseW)) && target.baseW > 0 ? target.w / target.baseW : 1;
+        const sy = Number.isFinite(Number(target.baseH)) && target.baseH > 0 ? target.h / target.baseH : 1;
+        if (Math.abs(sx - 1) > 1e-3 || Math.abs(sy - 1) > 1e-3) {
+          for (const s of target.strokes) {
+            if (!s || !Array.isArray(s.points)) continue;
+            for (const p of s.points) {
+              p.x = Number((p.x * sx).toFixed(2));
+              p.y = Number((p.y * sy).toFixed(2));
+            }
+          }
+          target.baseW = target.w;
+          target.baseH = target.h;
+        }
+        drawSession.targetDoodleId = target.id;
+        drawBrushShade = M1Templates.clamp(Math.round(Number(target.shade) || 100), 10, 100);
+        drawBrushDither = target.dither || "atkinson";
+      }
+    }
+
+    stageSection?.classList.add("is-drawing");
+    paperSurface.classList.add("is-drawing");
+    paperSurface.style.cursor = "crosshair";
+    drawLiveCanvas.hidden = false;
+    drawBar.hidden = false;
+    hoveredId = null;
+    syncDrawBarUI();
+    renderOverlayAndHandles();
+  }
+
+  function exitDrawMode() {
+    if (!drawSession.active) return;
+    if (drawSession.activeStroke) {
+      finishActiveDrawStroke();
+    }
+    const { targetDoodleId, createdNew, beforeDoc, addedCount } = drawSession;
+    drawSession.active = false;
+    drawSession.activeStroke = null;
+    drawSession.targetDoodleId = null;
+    drawSession.createdNew = false;
+    drawSession.beforeDoc = null;
+    drawSession.addedCount = 0;
+
+    stageSection?.classList.remove("is-drawing");
+    paperSurface.classList.remove("is-drawing");
+    paperSurface.style.cursor = "default";
+    clearDrawLiveCanvas();
+    drawLiveCanvas.hidden = true;
+    drawBar.hidden = true;
+
+    let finalDoodle = targetDoodleId ? doc.elements.find((e) => e.id === targetDoodleId && e.type === "doodle") : null;
+    if (finalDoodle) {
+      if (!finalDoodle.strokes.length) {
+        if (createdNew) {
+          doc.elements = doc.elements.filter((e) => e.id !== finalDoodle.id);
+          if (selectedId === finalDoodle.id) selectedId = null;
+        }
+        finalDoodle = null;
+      } else {
+        M1Templates.normalizeDoodleBounds(finalDoodle);
+        selectedId = finalDoodle.id;
+      }
+    }
+
+    if (addedCount > 0 && beforeDoc) {
+      pushUndoSnapshot(beforeDoc);
+      M1Templates.saveLastDoc(doc);
+    }
+
+    syncDrawBarUI();
+    syncAllUI();
+  }
+
+  function finishActiveDrawStroke() {
+    const active = drawSession.activeStroke;
+    if (!active) return;
+    drawSession.activeStroke = null;
+    clearDrawLiveCanvas();
+    if (!active.points.length) return;
+
+    const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
+    let el = drawSession.targetDoodleId
+      ? doc.elements.find((e) => e.id === drawSession.targetDoodleId && e.type === "doodle")
+      : null;
+
+    if (!el) {
+      el = M1Templates.createDoodleElement({
+        cx: widthDots / 2,
+        cy: heightDots / 2,
+        w: widthDots,
+        h: heightDots,
+        baseW: widthDots,
+        baseH: heightDots,
+        shade: drawBrushShade,
+        tone: M1Templates.shadeToTone(drawBrushShade),
+        dither: drawBrushDither,
+        strokes: [],
+      });
+      doc.elements.push(el);
+      drawSession.targetDoodleId = el.id;
+      drawSession.createdNew = true;
+      selectedId = el.id;
+    }
+
+    const strokeScale = M1Templates.clamp(Number(el.strokeScale) || 1, 0.25, 4);
+    const localPts = active.points.map((pt) => {
+      const lp = M1Renderer.worldToLocal(el, pt.x, pt.y);
+      return {
+        x: Number(lp.x.toFixed(2)),
+        y: Number(lp.y.toFixed(2)),
+        p: Number(M1Templates.clamp(pt.p, 0.15, 1).toFixed(3)),
+      };
+    });
+
+    el.strokes.push({
+      points: localPts,
+      size: Number(M1Templates.clamp(drawBrushSize / strokeScale, 0.5, 48).toFixed(2)),
+      shade: drawBrushShade,
+      dither: drawBrushDither,
+    });
+    drawSession.addedCount++;
+    syncDrawBarUI();
+    renderCanvasOnly();
+    syncLayersList();
+  }
+
+  function undoLastDrawStroke() {
+    if (!drawSession.active || drawSession.addedCount <= 0) return;
+    const el = drawSession.targetDoodleId
+      ? doc.elements.find((e) => e.id === drawSession.targetDoodleId && e.type === "doodle")
+      : null;
+    if (!el || !el.strokes.length) return;
+    el.strokes.pop();
+    drawSession.addedCount = Math.max(0, drawSession.addedCount - 1);
+    if (!el.strokes.length && drawSession.createdNew) {
+      doc.elements = doc.elements.filter((e) => e.id !== el.id);
+      drawSession.targetDoodleId = null;
+      drawSession.createdNew = false;
+      if (selectedId === el.id) selectedId = null;
+    }
+    syncDrawBarUI();
+    renderCanvasOnly();
+    syncLayersList();
+  }
+
+  function sampleStrokePressure(event, prevPt, prevTime, prevP) {
+    if (event.pointerType === "pen") {
+      const rawP = Number(event.pressure);
+      if (Number.isFinite(rawP) && rawP > 0) {
+        return M1Templates.clamp(rawP, 0.15, 1);
+      }
+    }
+    if (!prevPt) return 0.72;
+    const now = performance.now();
+    const dt = Math.max(4, now - prevTime);
+    const dist = Math.hypot(event.dotX - prevPt.x, event.dotY - prevPt.y);
+    const speed = dist / dt; // dots per ms
+    const target = M1Templates.clamp(0.88 - speed * 0.45, 0.36, 0.9);
+    return prevP * 0.65 + target * 0.35;
+  }
+
+  $("tb-draw").addEventListener("click", () => {
+    if (drawSession.active) exitDrawMode();
+    else enterDrawMode();
+  });
+
+  $("draw-size").addEventListener("input", (e) => {
+    drawBrushSize = M1Templates.clamp(Number(e.target.value) || 3, 1, 14);
+    syncDrawBarUI();
+  });
+
+  document.querySelectorAll("#draw-shades button[data-draw-shade]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      drawBrushShade = M1Templates.clamp(Number(btn.dataset.drawShade) || 100, 10, 100);
+      syncDrawBarUI();
+    });
+  });
+
+  $("draw-dither").addEventListener("change", (e) => {
+    drawBrushDither = e.target.checked ? "atkinson" : "thermal5";
+    syncDrawBarUI();
+  });
+
+  $("btn-draw-undo").addEventListener("click", undoLastDrawStroke);
+  $("btn-draw-done").addEventListener("click", exitDrawMode);
+
   // --- Pointer Interactions on Canvas ---
 
   function pointerToDots(event) {
@@ -1175,9 +1478,26 @@
   }
 
   paperSurface.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 && event.pointerType !== "pen" && event.pointerType !== "touch") return;
     if (event.target === inlineEditor) return;
     if (inlineEditingId) closeInlineEditor(true);
+
+    if (drawSession.active) {
+      event.preventDefault();
+      paperSurface.setPointerCapture(event.pointerId);
+      const pt = pointerToDots(event);
+      const p = sampleStrokePressure({ pointerType: event.pointerType, pressure: event.pressure, dotX: pt.x, dotY: pt.y }, null, performance.now(), 0.72);
+      drawSession.activeStroke = {
+        pointerId: event.pointerId,
+        points: [{ x: pt.x, y: pt.y, p }],
+        lastTime: performance.now(),
+        lastP: p,
+      };
+      renderDrawLiveStroke();
+      return;
+    }
+
+    if (event.button !== 0) return;
 
     const handleKey = event.target?.dataset?.handle;
     const sel = getSelected();
@@ -1261,6 +1581,32 @@
 
   paperSurface.addEventListener("pointermove", (event) => {
     const pt = pointerToDots(event);
+
+    if (drawSession.active) {
+      const active = drawSession.activeStroke;
+      if (!active || active.pointerId !== event.pointerId) return;
+      event.preventDefault();
+      const events = typeof event.getCoalescedEvents === "function" ? event.getCoalescedEvents() : [event];
+      const samples = events.length ? events : [event];
+      let added = false;
+      for (const ev of samples) {
+        const spt = pointerToDots(ev);
+        const prev = active.points[active.points.length - 1];
+        if (prev && Math.hypot(spt.x - prev.x, spt.y - prev.y) < 0.7) continue;
+        const p = sampleStrokePressure(
+          { pointerType: ev.pointerType || event.pointerType, pressure: ev.pressure, dotX: spt.x, dotY: spt.y },
+          prev,
+          active.lastTime,
+          active.lastP
+        );
+        active.points.push({ x: spt.x, y: spt.y, p });
+        active.lastTime = performance.now();
+        active.lastP = p;
+        added = true;
+      }
+      if (added) renderDrawLiveStroke();
+      return;
+    }
 
     if (!interaction) {
       const hit = hitTestTopElement(pt.x, pt.y);
@@ -1365,6 +1711,7 @@
         const shouldLockRatio =
           el.type === "text" ||
           (el.type === "image" && (el.lockAspect !== false) !== event.shiftKey) ||
+          (el.type === "doodle" && !event.shiftKey) ||
           (el.type === "shape" && event.shiftKey);
 
         if (shouldLockRatio && orig.w > 0 && orig.h > 0) {
@@ -1402,6 +1749,10 @@
   });
 
   function endInteraction() {
+    if (drawSession.active && drawSession.activeStroke) {
+      finishActiveDrawStroke();
+      return;
+    }
     if (!interaction) return;
     const didChange = interaction.moved || interaction.changed;
     const beforeDoc = interaction.beforeDoc;
@@ -1420,12 +1771,20 @@
   paperSurface.addEventListener("pointerup", endInteraction);
   paperSurface.addEventListener("pointercancel", endInteraction);
 
-  // Double-click text on canvas for direct inline editing
+  // Double-click text to edit inline, or double-click image to replace in-place
   paperSurface.addEventListener("dblclick", (event) => {
+    if (drawSession.active) return;
     const pt = pointerToDots(event);
     const hit = hitTestTopElement(pt.x, pt.y);
-    if (hit && hit.type === "text") {
+    if (!hit) return;
+    if (hit.type === "text") {
       openInlineEditor(hit);
+    } else if (hit.type === "image") {
+      selectedId = hit.id;
+      syncInspector();
+      syncLayersList();
+      renderOverlayAndHandles();
+      triggerImagePick(hit.id);
     }
   });
 
@@ -1451,6 +1810,14 @@
     renderOverlayAndHandles();
   }
 
+  function autoGrowTextBox(el) {
+    if (!el || el.type !== "text" || el.autoFit || el.cell) return;
+    const needed = M1Renderer.measureTextElementHeight(el);
+    if (needed > el.h) {
+      el.h = needed;
+    }
+  }
+
   function closeInlineEditor(applyChanges) {
     if (!inlineEditingId) return;
     const el = doc.elements.find((e) => e.id === inlineEditingId);
@@ -1460,6 +1827,7 @@
     if (applyChanges && el && el.text !== nextVal) {
       commitChange(() => {
         el.text = nextVal;
+        autoGrowTextBox(el);
       });
     } else {
       renderCanvasOnly();
@@ -1470,6 +1838,7 @@
     const el = doc.elements.find((e) => e.id === inlineEditingId);
     if (!el) return;
     el.text = inlineEditor.value;
+    autoGrowTextBox(el);
     renderCanvasOnly();
     if ($("prop-text")) $("prop-text").value = el.text;
     syncCellInputsValues();
@@ -1976,6 +2345,7 @@
         <span class="tpl-tile-name">${escapeHtml(tpl.name)}</span>
       `;
       tile.addEventListener("click", () => {
+        if (drawSession.active) exitDrawMode();
         commitChange(() => {
           const prevConc = doc.concentration ?? 75;
           doc = tpl.build(doc.paper.widthMm, doc.paper.heightMm);
@@ -2180,6 +2550,7 @@
   // --- Add Elements & Layers ---
 
   function addTextElement(initialText = "新文字", extra = {}) {
+    if (drawSession.active) exitDrawMode();
     const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
     const el = M1Templates.createTextElement({
       text: initialText,
@@ -2190,6 +2561,7 @@
       fontSize: 24,
       ...extra,
     });
+    autoGrowTextBox(el);
     commitChange(() => {
       doc.elements.push(el);
       selectedId = el.id;
@@ -2197,6 +2569,7 @@
   }
 
   function addShapeElement(shapeType) {
+    if (drawSession.active) exitDrawMode();
     const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
     const isLine = shapeType === "line" || shapeType === "dashedLine";
     const el = M1Templates.createShapeElement({
@@ -2220,7 +2593,7 @@
     fileImageInput.click();
   }
 
-  function fileToResizedDataUrl(file) {
+  function fileToResizedDataUrl(file, cropAspectRatio = null) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error("读取图片失败"));
@@ -2229,8 +2602,31 @@
         img.onerror = () => reject(new Error("不支持的图片格式"));
         img.onload = () => {
           const maxDim = 640;
-          let tw = img.naturalWidth;
-          let th = img.naturalHeight;
+          let sx = 0;
+          let sy = 0;
+          let sw = img.naturalWidth;
+          let sh = img.naturalHeight;
+
+          // When dropping/replacing inside a framed template slot, cleanly center-crop (cover)
+          // to match the frame's inner photo window so portraits & landscapes never stretch.
+          if (cropAspectRatio && Number.isFinite(cropAspectRatio) && cropAspectRatio > 0.1 && cropAspectRatio < 10) {
+            const srcRatio = sw / sh;
+            if (Math.abs(srcRatio / cropAspectRatio - 1) > 0.04) {
+              if (srcRatio > cropAspectRatio) {
+                const targetSw = sh * cropAspectRatio;
+                sx = (sw - targetSw) / 2;
+                sw = targetSw;
+              } else {
+                const targetSh = sw / cropAspectRatio;
+                // Bias vertical crop slightly above center (38%) to keep faces framed cleanly
+                sy = (sh - targetSh) * 0.38;
+                sh = targetSh;
+              }
+            }
+          }
+
+          let tw = Math.round(sw);
+          let th = Math.round(sh);
           if (tw > maxDim || th > maxDim) {
             const ratio = Math.min(maxDim / tw, maxDim / th);
             tw = Math.max(1, Math.round(tw * ratio));
@@ -2240,7 +2636,7 @@
           off.width = tw;
           off.height = th;
           const octx = off.getContext("2d");
-          octx.drawImage(img, 0, 0, tw, th);
+          octx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
           const dataUrl = off.toDataURL("image/png");
           const readyImg = new Image();
           readyImg.onload = () => {
@@ -2256,8 +2652,21 @@
   }
 
   async function insertImageFile(file) {
+    const replaceId = replacingImageId;
+    const replaceTarget = replaceId
+      ? doc.elements.find((e) => e.id === replaceId && e.type === "image") || null
+      : null;
+
+    let slotAspect = null;
+    if (replaceTarget && replaceTarget.frame && replaceTarget.frame !== "none") {
+      const layout = M1Renderer.computeFrameLayout(replaceTarget.frame, replaceTarget.w, replaceTarget.h);
+      if (layout?.photoRect?.w > 0 && layout?.photoRect?.h > 0) {
+        slotAspect = layout.photoRect.w / layout.photoRect.h;
+      }
+    }
+
     try {
-      const { dataUrl, width, height } = await fileToResizedDataUrl(file);
+      const { dataUrl, width, height } = await fileToResizedDataUrl(file, slotAspect);
       const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
       const maxW = widthDots - 20;
       const maxH = heightDots - 20;
@@ -2267,14 +2676,20 @@
 
       let insertedId = null;
       commitChange(() => {
-        if (replacingImageId) {
-          const target = doc.elements.find((e) => e.id === replacingImageId && e.type === "image");
+        if (replaceId) {
+          const target = doc.elements.find((e) => e.id === replaceId && e.type === "image");
           if (target) {
             target.dataUrl = dataUrl;
             target.naturalWidth = width;
             target.naturalHeight = height;
-            if (target.lockAspect !== false) {
-              target.h = Math.max(16, Math.round((target.w * height) / width));
+            // For framed slots, keep exact framed slot box (image already cover-cropped cleanly);
+            // for unframed images, preserve visual bounding footprint cleanly without distortion.
+            if (!target.frame || target.frame === "none") {
+              if (target.lockAspect !== false && width > 0 && height > 0) {
+                const scaleFit = Math.min(target.w / width, target.h / height);
+                target.w = Math.max(16, Math.round(width * scaleFit));
+                target.h = Math.max(16, Math.round(height * scaleFit));
+              }
             }
             selectedId = target.id;
             insertedId = target.id;
@@ -2314,17 +2729,32 @@
   document.querySelectorAll("[data-add]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const kind = btn.dataset.add;
-      if (kind === "text") addTextElement();
-      else if (kind === "image") triggerImagePick(null);
-      else addShapeElement(kind);
+      if (kind === "draw") {
+        if (drawSession.active) exitDrawMode();
+        else enterDrawMode();
+      } else if (kind === "text") {
+        addTextElement();
+      } else if (kind === "image") {
+        if (drawSession.active) exitDrawMode();
+        triggerImagePick(null);
+      } else {
+        addShapeElement(kind);
+      }
     });
   });
 
   $("tb-add-text").addEventListener("click", () => addTextElement());
-  $("tb-add-image").addEventListener("click", () => triggerImagePick(null));
+  $("tb-add-image").addEventListener("click", () => {
+    if (drawSession.active) exitDrawMode();
+    triggerImagePick(null);
+  });
   $("empty-add-text").addEventListener("click", () => addTextElement());
-  $("empty-add-image").addEventListener("click", () => triggerImagePick(null));
+  $("empty-add-image").addEventListener("click", () => {
+    if (drawSession.active) exitDrawMode();
+    triggerImagePick(null);
+  });
   $("empty-clear-all").addEventListener("click", () => {
+    if (drawSession.active) exitDrawMode();
     commitChange(() => {
       doc.elements = [];
       doc.grid.enabled = false;
@@ -2339,6 +2769,7 @@
       if (sel && sel.type === "text") {
         commitChange(() => {
           sel.text = sel.text ? `${sel.text} ${sym}` : sym;
+          autoGrowTextBox(sel);
         });
       } else {
         addTextElement(sym, { w: 48, h: 48, fontSize: 32 });
@@ -2424,13 +2855,22 @@
         line: "实线",
         dashedLine: "虚线",
       };
-      const iconHtml = el.type === "text" ? SVG_ICONS.text : el.type === "image" ? SVG_ICONS.image : SVG_ICONS.shape;
+      const iconHtml =
+        el.type === "text"
+          ? SVG_ICONS.text
+          : el.type === "image"
+            ? SVG_ICONS.image
+            : el.type === "doodle"
+              ? SVG_ICONS.doodle
+              : SVG_ICONS.shape;
       const label =
         el.type === "text"
           ? (el.cell ? `[${el.cell.row * doc.grid.cols + el.cell.col + 1}] ` : "") + (el.text.replace(/\n/g, " ") || "空文本")
           : el.type === "image"
             ? `图片 ${toMm(el.w)}×${toMm(el.h)}`
-            : shapeNames[el.shape] || "图形";
+            : el.type === "doodle"
+              ? `涂鸦 (${el.strokes?.length || 0} 笔)`
+              : shapeNames[el.shape] || "图形";
 
       item.innerHTML = `
         <span class="layer-type">${iconHtml}</span>
@@ -2492,7 +2932,7 @@
 
   function curveMetrics() {
     const cssW = curveCanvas.clientWidth || 240;
-    const cssH = curveCanvas.clientHeight || 140;
+    const cssH = curveCanvas.clientHeight || 124;
     const plotW = Math.max(40, cssW - CURVE_PAD_X * 2);
     const plotH = Math.max(40, cssH - CURVE_PAD_Y * 2);
     return { cssW, cssH, plotW, plotH };
@@ -2889,6 +3329,15 @@
       $("shp-rotation-num").value = String(Math.round(el.rotation || 0));
       $("shp-skewx").value = String(Math.round(el.skewX || 0));
       $("shp-skewx-num").value = String(Math.round(el.skewX || 0));
+    } else if (el.type === "doodle") {
+      $("doodle-x").value = String(toMm(el.cx));
+      $("doodle-y").value = String(toMm(el.cy));
+      $("doodle-w").value = String(toMm(el.w));
+      $("doodle-h").value = String(toMm(el.h));
+      $("doodle-rotation").value = String(Math.round(el.rotation || 0));
+      $("doodle-rotation-num").value = String(Math.round(el.rotation || 0));
+      $("doodle-skewx").value = String(Math.round(el.skewX || 0));
+      $("doodle-skewx-num").value = String(Math.round(el.skewX || 0));
     }
   }
 
@@ -2898,6 +3347,7 @@
     $("inspector-text").hidden = !sel || sel.type !== "text";
     $("inspector-image").hidden = !sel || sel.type !== "image";
     $("inspector-shape").hidden = !sel || sel.type !== "shape";
+    $("inspector-doodle").hidden = !sel || sel.type !== "doodle";
 
     updateToolbarButtons();
     syncConcentrationUI(doc.concentration ?? 75);
@@ -2977,6 +3427,7 @@
       $("img-sharpen").checked = sel.sharpen !== false;
       $("img-invert").checked = Boolean(sel.invert);
       $("img-lock-aspect").checked = sel.lockAspect !== false;
+      $("btn-img-flipx").classList.toggle("is-active", Boolean(sel.flipX));
 
       // Edge controls
       $("img-edge-mode").value = sel.edgeMode || "none";
@@ -3001,6 +3452,29 @@
       $("shp-radius").value = String(sel.borderRadius || 0);
       document.querySelectorAll("#prop-shp-tone button").forEach((b) => {
         b.classList.toggle("is-active", b.dataset.tone === (sel.tone || "black"));
+      });
+      syncTransformInputsOnly(sel);
+    } else if (sel.type === "doodle") {
+      $("inspector-title").textContent = "涂鸦";
+      $("inspector-badge").textContent = `${sel.strokes?.length || 0} 笔`;
+      const scalePct = M1Templates.clamp(Math.round((Number(sel.strokeScale) || 1) * 100), 50, 220);
+      $("doodle-scale").value = String(scalePct);
+      $("val-doodle-scale").textContent = `${scalePct}%`;
+
+      const activeDither = sel.dither || "atkinson";
+      document.querySelectorAll("#prop-doodle-dither button").forEach((b) => {
+        b.classList.toggle("is-active", b.dataset.dither === activeDither);
+      });
+
+      const shade = Number.isFinite(Number(sel.shade))
+        ? M1Templates.clamp(Math.round(Number(sel.shade)), 10, 100)
+        : (M1Templates.TONE_TO_SHADE[sel.tone || "black"] ?? 100);
+      $("prop-doodle-shade").value = String(shade);
+      $("val-doodle-shade").textContent = `${shade}%`;
+
+      const syncedTone = M1Templates.shadeToTone(shade);
+      document.querySelectorAll("#prop-doodle-tone button").forEach((b) => {
+        b.classList.toggle("is-active", b.dataset.tone === syncedTone);
       });
       syncTransformInputsOnly(sel);
     }
@@ -3109,7 +3583,11 @@
 
   btnConcPop.addEventListener("click", (e) => {
     e.stopPropagation();
-    setConcPopoverOpen(!densityWrap.classList.contains("is-open"));
+    const next = !densityWrap.classList.contains("is-open");
+    if (next && exportWrap.classList.contains("is-open")) {
+      setExportPopoverOpen(false);
+    }
+    setConcPopoverOpen(next);
   });
 
   document.addEventListener("pointerdown", (e) => {
@@ -3132,7 +3610,9 @@
     if (!sel || sel.type !== "text") return;
     mutateSoft(() => {
       sel.text = e.target.value;
+      autoGrowTextBox(sel);
     });
+    syncTransformInputsOnly(sel);
     syncLayersList();
   });
 
@@ -3141,6 +3621,7 @@
     if (!sel || sel.type !== "text") return;
     commitChange(() => {
       sel.fontFamily = e.target.value;
+      autoGrowTextBox(sel);
     });
   });
 
@@ -3149,6 +3630,7 @@
     if (!sel || sel.type !== "text") return;
     commitChange(() => {
       sel.fontWeight = Number(e.target.value);
+      autoGrowTextBox(sel);
     });
   });
 
@@ -3172,6 +3654,8 @@
     sel.fontSize = M1Templates.clamp(v, 8, 140);
     sel.autoFit = false;
     $("prop-autofit").classList.remove("is-active");
+    autoGrowTextBox(sel);
+    syncTransformInputsOnly(sel);
   });
 
   bindPairedRange("prop-rotation", "prop-rotation-num", (v) => {
@@ -3218,6 +3702,9 @@
         sel[field] = !sel[field];
         if (field === "invert") {
           sel.bgTone = sel.invert ? "black" : "none";
+        }
+        if (field === "vertical" || (field === "autoFit" && !sel.autoFit)) {
+          autoGrowTextBox(sel);
         }
       });
     });
@@ -3298,7 +3785,9 @@
     if (!Number.isFinite(v)) return;
     mutateSoft(() => {
       sel.lineHeight = M1Templates.clamp(v, 0.85, 2.4);
+      autoGrowTextBox(sel);
     });
+    syncTransformInputsOnly(sel);
   });
 
   $("prop-letterspacing").addEventListener("input", (e) => {
@@ -3308,7 +3797,9 @@
     if (!Number.isFinite(v)) return;
     mutateSoft(() => {
       sel.letterSpacing = M1Templates.clamp(v, -2, 14);
+      autoGrowTextBox(sel);
     });
+    syncTransformInputsOnly(sel);
   });
 
   function bindMmInput(id, field, minMm = -50) {
@@ -3436,6 +3927,8 @@
       edgeMode: cmpEdgeMode.value,
       edgeStrength: Number(cmpEdgeStrength.value),
       frame: el.frame || "none",
+      flipX: Boolean(el.flipX),
+      flipY: Boolean(el.flipY),
     };
 
     compareMeta.textContent = `${prevW}×${prevH} px · 点击选用`;
@@ -3675,18 +4168,58 @@
     });
   });
 
+  $("btn-img-rot90").addEventListener("click", () => {
+    const sel = getSelected();
+    if (!sel || sel.type !== "image") return;
+    commitChange(() => {
+      let r = (Math.round(sel.rotation || 0) + 90) % 360;
+      if (r > 180) r -= 360;
+      if (r <= -180) r += 360;
+      sel.rotation = r;
+    });
+  });
+
+  $("btn-img-cover").addEventListener("click", () => {
+    const sel = getSelected();
+    if (!sel || sel.type !== "image") return;
+    const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
+    const rotQuarter = Math.abs(Math.round((sel.rotation || 0) / 90)) % 2 === 1;
+    const targetW = rotQuarter ? heightDots : widthDots;
+    const targetH = rotQuarter ? widthDots : heightDots;
+    const nw = sel.naturalWidth || sel.w;
+    const nh = sel.naturalHeight || sel.h;
+    const ratio = Math.max(targetW / nw, targetH / nh);
+    commitChange(() => {
+      sel.w = Math.max(16, Math.round(nw * ratio));
+      sel.h = Math.max(16, Math.round(nh * ratio));
+      sel.cx = widthDots / 2;
+      sel.cy = heightDots / 2;
+    });
+  });
+
   $("btn-img-fit").addEventListener("click", () => {
     const sel = getSelected();
     if (!sel || sel.type !== "image") return;
     const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
+    const rotQuarter = Math.abs(Math.round((sel.rotation || 0) / 90)) % 2 === 1;
+    const targetW = Math.max(24, (rotQuarter ? heightDots : widthDots) - 16);
+    const targetH = Math.max(24, (rotQuarter ? widthDots : heightDots) - 16);
     const nw = sel.naturalWidth || sel.w;
     const nh = sel.naturalHeight || sel.h;
-    const ratio = Math.min((widthDots - 16) / nw, (heightDots - 16) / nh);
+    const ratio = Math.min(targetW / nw, targetH / nh);
     commitChange(() => {
-      sel.w = Math.round(nw * ratio);
-      sel.h = Math.round(nh * ratio);
+      sel.w = Math.max(16, Math.round(nw * ratio));
+      sel.h = Math.max(16, Math.round(nh * ratio));
       sel.cx = widthDots / 2;
       sel.cy = heightDots / 2;
+    });
+  });
+
+  $("btn-img-flipx").addEventListener("click", () => {
+    const sel = getSelected();
+    if (!sel || sel.type !== "image") return;
+    commitChange(() => {
+      sel.flipX = !sel.flipX;
     });
   });
 
@@ -3789,6 +4322,103 @@
   $("btn-dup-shp").addEventListener("click", duplicateSelected);
   $("btn-del-shp").addEventListener("click", deleteSelected);
 
+  // Doodle Inspector bindings
+  $("btn-doodle-continue").addEventListener("click", () => {
+    const sel = getSelected();
+    if (sel && sel.type === "doodle") {
+      enterDrawMode(sel.id);
+    }
+  });
+
+  $("doodle-scale").addEventListener("input", (e) => {
+    const sel = getSelected();
+    if (!sel || sel.type !== "doodle") return;
+    const pct = M1Templates.clamp(Math.round(Number(e.target.value) || 100), 50, 220);
+    $("val-doodle-scale").textContent = `${pct}%`;
+    mutateSoft(() => {
+      sel.strokeScale = Number((pct / 100).toFixed(2));
+    });
+  });
+
+  document.querySelectorAll("#prop-doodle-dither button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sel = getSelected();
+      if (!sel || sel.type !== "doodle") return;
+      const mode = btn.dataset.dither;
+      commitChange(() => {
+        sel.dither = mode;
+        for (const s of sel.strokes || []) s.dither = mode;
+      });
+    });
+  });
+
+  $("prop-doodle-shade").addEventListener("input", (e) => {
+    const sel = getSelected();
+    if (!sel || sel.type !== "doodle") return;
+    const v = M1Templates.clamp(Math.round(Number(e.target.value) || 100), 10, 100);
+    const syncedTone = M1Templates.shadeToTone(v);
+    $("val-doodle-shade").textContent = `${v}%`;
+    document.querySelectorAll("#prop-doodle-tone button").forEach((b) => {
+      b.classList.toggle("is-active", b.dataset.tone === syncedTone);
+    });
+    mutateSoft(() => {
+      sel.shade = v;
+      sel.tone = syncedTone;
+      for (const s of sel.strokes || []) s.shade = v;
+    });
+  });
+
+  document.querySelectorAll("#prop-doodle-tone button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sel = getSelected();
+      if (!sel || sel.type !== "doodle") return;
+      const tone = btn.dataset.tone;
+      const shade = M1Templates.TONE_TO_SHADE[tone] ?? 100;
+      commitChange(() => {
+        sel.tone = tone;
+        sel.shade = shade;
+        for (const s of sel.strokes || []) s.shade = shade;
+      });
+    });
+  });
+
+  bindPairedRange("doodle-rotation", "doodle-rotation-num", (v) => {
+    const sel = getSelected();
+    if (sel && sel.type === "doodle") sel.rotation = M1Templates.clamp(v, -180, 180);
+  });
+
+  bindPairedRange("doodle-skewx", "doodle-skewx-num", (v) => {
+    const sel = getSelected();
+    if (sel && sel.type === "doodle") sel.skewX = M1Templates.clamp(v, -45, 45);
+  });
+
+  bindMmInput("doodle-x", "cx");
+  bindMmInput("doodle-y", "cy");
+  bindMmInput("doodle-w", "w", 2);
+  bindMmInput("doodle-h", "h", 2);
+
+  $("btn-reset-doodle-transform").addEventListener("click", () => {
+    const sel = getSelected();
+    if (!sel) return;
+    commitChange(() => {
+      sel.rotation = 0;
+      sel.skewX = 0;
+      sel.skewY = 0;
+    });
+  });
+
+  $("btn-center-doodle").addEventListener("click", () => {
+    const sel = getSelected();
+    if (!sel) return;
+    const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
+    commitChange(() => {
+      sel.cx = widthDots / 2;
+      sel.cy = heightDots / 2;
+    });
+  });
+  $("btn-dup-doodle").addEventListener("click", duplicateSelected);
+  $("btn-del-doodle").addEventListener("click", deleteSelected);
+
   // --- Stage Toolbar Controls ---
 
   document.querySelectorAll("#view-mode-seg button[data-view]").forEach((btn) => {
@@ -3829,12 +4459,47 @@
     applyZoom();
   });
 
-  $("btn-export-png").addEventListener("click", () => {
-    const result = M1Renderer.renderDocument(doc, { previewMode });
+  // Dual Export Popover (Shareable 3x Thermal Paper PNG + 1-bit Exact Dots PNG)
+  const exportWrap = $("export-wrap");
+  const btnExportPng = $("btn-export-png");
+
+  function setExportPopoverOpen(open) {
+    exportWrap.classList.toggle("is-open", open);
+    btnExportPng.setAttribute("aria-expanded", String(open));
+  }
+
+  btnExportPng.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const next = !exportWrap.classList.contains("is-open");
+    if (next) setConcPopoverOpen(false);
+    setExportPopoverOpen(next);
+  });
+
+  document.addEventListener("pointerdown", (e) => {
+    if (exportWrap.classList.contains("is-open") && !exportWrap.contains(e.target)) {
+      setExportPopoverOpen(false);
+    }
+  });
+
+  function downloadCanvasPng(canvas, filename) {
     const a = document.createElement("a");
-    a.href = result.canvas.toDataURL("image/png");
-    a.download = `TPrint-${doc.paper.widthMm}x${doc.paper.heightMm}.png`;
+    a.href = canvas.toDataURL("image/png");
+    a.download = filename;
     a.click();
+  }
+
+  $("btn-export-share").addEventListener("click", () => {
+    if (drawSession.active) exitDrawMode();
+    const shareCanvas = M1Renderer.renderShareablePaperCanvas(doc, 3);
+    downloadCanvasPng(shareCanvas, `TPrint-share-${doc.paper.widthMm}x${doc.paper.heightMm}.png`);
+    setExportPopoverOpen(false);
+  });
+
+  $("btn-export-dots").addEventListener("click", () => {
+    if (drawSession.active) exitDrawMode();
+    const result = M1Renderer.renderDocument(doc, { previewMode: "dots" });
+    downloadCanvasPng(result.canvas, `TPrint-dots-${doc.paper.widthMm}x${doc.paper.heightMm}.png`);
+    setExportPopoverOpen(false);
   });
 
   // Left Panel 3-Tab Switch (创作 | 分格 | 图层)
@@ -3854,10 +4519,24 @@
 
   // --- Drag & Drop / Clipboard Paste / Keyboard Shortcuts ---
 
+  function hitImageAtClientPos(clientX, clientY) {
+    const rect = paperSurface.getBoundingClientRect();
+    if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
+      return null;
+    }
+    const pt = {
+      x: (clientX - rect.left) / zoom,
+      y: (clientY - rect.top) / zoom,
+    };
+    const hit = hitTestTopElement(pt.x, pt.y);
+    return hit && hit.type === "image" ? hit : null;
+  }
+
   let dragCounter = 0;
   window.addEventListener("dragenter", (e) => {
     if (e.dataTransfer?.types?.includes("Files")) {
       dragCounter++;
+      dropOverlay.textContent = "松手插入图片或模板 JSON";
       dropOverlay.hidden = false;
     }
   });
@@ -3866,14 +4545,20 @@
     if (dragCounter === 0) dropOverlay.hidden = true;
   });
   window.addEventListener("dragover", (e) => {
-    if (e.dataTransfer?.types?.includes("Files")) e.preventDefault();
+    if (e.dataTransfer?.types?.includes("Files")) {
+      e.preventDefault();
+      const targetImg = hitImageAtClientPos(e.clientX, e.clientY);
+      dropOverlay.textContent = targetImg ? "松手原位替换此图片" : "松手插入图片或模板 JSON";
+    }
   });
   window.addEventListener("drop", async (e) => {
     e.preventDefault();
     dragCounter = 0;
     dropOverlay.hidden = true;
+    dropOverlay.textContent = "松手插入图片或模板 JSON";
     const f = e.dataTransfer?.files?.[0];
     if (!f) return;
+    if (drawSession.active) exitDrawMode();
     if (f.name.endsWith(".json") || f.type === "application/json") {
       try {
         const text = await f.text();
@@ -3882,6 +4567,8 @@
         report(`导入失败：${err.message}`, "error");
       }
     } else if (f.type.startsWith("image/")) {
+      const targetImg = hitImageAtClientPos(e.clientX, e.clientY);
+      replacingImageId = targetImg ? targetImg.id : null;
       insertImageFile(f);
     }
   });
@@ -3908,13 +4595,27 @@
     const inTextField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
     const meta = e.metaKey || e.ctrlKey;
 
-    if (e.key === "Escape" && densityWrap.classList.contains("is-open")) {
-      setConcPopoverOpen(false);
-      return;
+    if (e.key === "Escape") {
+      if (densityWrap.classList.contains("is-open")) {
+        setConcPopoverOpen(false);
+        return;
+      }
+      if (exportWrap.classList.contains("is-open")) {
+        setExportPopoverOpen(false);
+        return;
+      }
+      if (drawSession.active) {
+        exitDrawMode();
+        return;
+      }
     }
 
     if (meta && e.key.toLowerCase() === "z" && !inTextField) {
       e.preventDefault();
+      if (drawSession.active) {
+        if (!e.shiftKey) undoLastDrawStroke();
+        return;
+      }
       if (e.shiftKey) redo();
       else undo();
       return;
@@ -3982,6 +4683,7 @@
   initCurvePresets();
   initFramePicker();
   renderStickerGrid();
+  syncDrawBarUI();
 
   if (!navigator.bluetooth) {
     if (window.isSecureContext === false) {

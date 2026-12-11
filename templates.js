@@ -146,6 +146,61 @@ const M1Templates = (() => {
     </svg>
   `);
 
+  const SAMPLE_FILM_TOP_ART = svgToDataUrl(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 96" width="240" height="96">
+      <defs>
+        <linearGradient id="fSky1" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#a8a8a8"/>
+          <stop offset="100%" stop-color="#f2f2f2"/>
+        </linearGradient>
+      </defs>
+      <rect width="240" height="96" fill="url(#fSky1)"/>
+      <circle cx="182" cy="30" r="16" fill="#ffffff" stroke="#222" stroke-width="2"/>
+      <path d="M52 24 Q60 16 68 24 M74 20 Q80 14 86 20" fill="none" stroke="#222" stroke-width="2" stroke-linecap="round"/>
+      <path d="M0 64 Q40 56 80 64 T160 64 T240 64 L240 96 L0 96 Z" fill="#5c5c5c"/>
+      <path d="M0 78 Q45 72 90 78 T180 78 T240 78 L240 96 L0 96 Z" fill="#2b2b2b"/>
+      <polygon points="32,68 42,24 52,68" fill="#ffffff" stroke="#161616" stroke-width="2.2"/>
+      <rect x="37" y="18" width="10" height="8" fill="#161616"/>
+      <rect x="35" y="38" width="14" height="7" fill="#333333"/>
+      <rect x="33" y="52" width="18" height="7" fill="#333333"/>
+      <path d="M50 22 L120 8 L120 34 Z" fill="#ffffff" opacity="0.55"/>
+    </svg>
+  `);
+
+  const SAMPLE_FILM_BOT_ART = svgToDataUrl(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 96" width="240" height="96">
+      <defs>
+        <linearGradient id="fSky2" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#2e2e2e"/>
+          <stop offset="100%" stop-color="#888888"/>
+        </linearGradient>
+      </defs>
+      <rect width="240" height="96" fill="url(#fSky2)"/>
+      <circle cx="46" cy="24" r="10" fill="#ffffff"/>
+      <circle cx="51" cy="21" r="9" fill="#3a3a3a"/>
+      <circle cx="102" cy="18" r="2" fill="#ffffff"/>
+      <circle cx="146" cy="26" r="1.8" fill="#ffffff"/>
+      <circle cx="196" cy="16" r="2.2" fill="#ffffff"/>
+      <circle cx="218" cy="30" r="1.6" fill="#ffffff"/>
+      <rect x="10" y="50" width="28" height="46" fill="#181818"/>
+      <rect x="44" y="36" width="34" height="60" fill="#222222"/>
+      <rect x="84" y="46" width="40" height="50" fill="#141414"/>
+      <rect x="130" y="32" width="36" height="64" fill="#242424"/>
+      <rect x="172" y="44" width="30" height="52" fill="#181818"/>
+      <rect x="206" y="38" width="28" height="58" fill="#202020"/>
+      <rect x="52" y="44" width="6" height="7" fill="#f5f5f5"/>
+      <rect x="64" y="44" width="6" height="7" fill="#dcdcdc"/>
+      <rect x="52" y="58" width="6" height="7" fill="#dcdcdc"/>
+      <rect x="94" y="54" width="7" height="7" fill="#f5f5f5"/>
+      <rect x="108" y="54" width="7" height="7" fill="#f5f5f5"/>
+      <rect x="140" y="42" width="6" height="8" fill="#f5f5f5"/>
+      <rect x="152" y="54" width="6" height="8" fill="#f5f5f5"/>
+      <rect x="180" y="52" width="6" height="7" fill="#f5f5f5"/>
+      <rect x="214" y="48" width="6" height="7" fill="#dcdcdc"/>
+      <line x1="0" y1="84" x2="240" y2="84" stroke="#ffffff" stroke-width="2" stroke-dasharray="10 6"/>
+    </svg>
+  `);
+
   let uidCounter = 1;
   function makeId(prefix = "el") {
     return `${prefix}_${Date.now().toString(36)}_${(uidCounter++).toString(36)}`;
@@ -323,15 +378,151 @@ const M1Templates = (() => {
       contrast: 0,
       sharpen: true,
       invert: false,
+      flipX: false,
+      flipY: false,
       lockAspect: true,
       visible: true,
       ...overrides,
+      flipX: Boolean(overrides.flipX),
+      flipY: Boolean(overrides.flipY),
       mode,
       curvePoints,
       edgeMode,
       edgeStrength,
       frame,
     };
+  }
+
+  function sanitizeDoodleStrokes(rawStrokes) {
+    if (!Array.isArray(rawStrokes)) return [];
+    const cleanStrokes = [];
+    const maxStrokes = Math.min(rawStrokes.length, 500);
+    for (let i = 0; i < maxStrokes; i++) {
+      const s = rawStrokes[i];
+      if (!s || typeof s !== "object" || !Array.isArray(s.points) || s.points.length === 0) continue;
+      const pts = [];
+      const maxPts = Math.min(s.points.length, 4000);
+      for (let j = 0; j < maxPts; j++) {
+        const pt = s.points[j];
+        if (!pt || typeof pt !== "object") continue;
+        const x = Number(pt.x);
+        const y = Number(pt.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        const pRaw = Number(pt.p);
+        const p = Number.isFinite(pRaw) ? clamp(pRaw, 0.15, 1) : 0.6;
+        pts.push({
+          x: clamp(Number(x.toFixed(2)), -1200, 1200),
+          y: clamp(Number(y.toFixed(2)), -1200, 1200),
+          p: Number(p.toFixed(3)),
+        });
+      }
+      if (pts.length === 0) continue;
+      const shadeRaw = Number(s.shade);
+      const shade = Number.isFinite(shadeRaw) ? clamp(Math.round(shadeRaw), 0, 100) : 100;
+      const sizeRaw = Number(s.size);
+      const size = Number.isFinite(sizeRaw) ? clamp(Number(sizeRaw.toFixed(2)), 0.5, 48) : 3;
+      const dither = VALID_TEXT_DITHERS.includes(s.dither) ? s.dither : "atkinson";
+      cleanStrokes.push({ points: pts, size, shade, dither });
+    }
+    return cleanStrokes;
+  }
+
+  function createDoodleElement(overrides = {}) {
+    const hasShade = overrides.shade !== undefined && Number.isFinite(Number(overrides.shade));
+    const hasTone = typeof overrides.tone === "string" && VALID_TONES.includes(overrides.tone);
+    const shade = hasShade
+      ? clamp(Math.round(Number(overrides.shade)), 0, 100)
+      : hasTone
+        ? (TONE_TO_SHADE[overrides.tone] ?? 100)
+        : 100;
+    const tone = hasTone ? overrides.tone : shadeToTone(shade);
+    const dither = VALID_TEXT_DITHERS.includes(overrides.dither) ? overrides.dither : "atkinson";
+    const strokeScale = Number.isFinite(Number(overrides.strokeScale))
+      ? clamp(Number(overrides.strokeScale), 0.25, 4)
+      : 1;
+    const strokes = overrides.strokes ? sanitizeDoodleStrokes(overrides.strokes) : [];
+    const baseW = Number.isFinite(Number(overrides.baseW)) && Number(overrides.baseW) > 0
+      ? clamp(Number(overrides.baseW), 8, 800)
+      : null;
+    const baseH = Number.isFinite(Number(overrides.baseH)) && Number(overrides.baseH) > 0
+      ? clamp(Number(overrides.baseH), 8, 800)
+      : null;
+
+    return {
+      id: makeId("ddl"),
+      type: "doodle",
+      cx: 160,
+      cy: 120,
+      w: 120,
+      h: 120,
+      rotation: 0,
+      skewX: 0,
+      skewY: 0,
+      visible: true,
+      ...overrides,
+      baseW,
+      baseH,
+      strokeScale,
+      shade,
+      tone,
+      dither,
+      strokes,
+    };
+  }
+
+  /**
+   * Re-center a doodle element's local stroke points to their tight bounding box
+   * and update (cx, cy, w, h, baseW, baseH) so resizing, rotating & dragging stay crisp.
+   */
+  function normalizeDoodleBounds(el) {
+    if (!el || el.type !== "doodle" || !Array.isArray(el.strokes) || el.strokes.length === 0) return el;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    const scale = clamp(Number(el.strokeScale) || 1, 0.25, 4);
+
+    for (const s of el.strokes) {
+      if (!s || !Array.isArray(s.points)) continue;
+      const half = Math.max(1, (Number(s.size) || 3) * scale * 0.65);
+      for (const pt of s.points) {
+        if (pt.x - half < minX) minX = pt.x - half;
+        if (pt.x + half > maxX) maxX = pt.x + half;
+        if (pt.y - half < minY) minY = pt.y - half;
+        if (pt.y + half > maxY) maxY = pt.y + half;
+      }
+    }
+    if (!Number.isFinite(minX)) return el;
+
+    const midX = (minX + maxX) / 2;
+    const midY = (minY + maxY) / 2;
+    const newW = clamp(Math.ceil(maxX - minX + 4), 16, 800);
+    const newH = clamp(Math.ceil(maxY - minY + 4), 16, 800);
+
+    // Offset world center accounting for current rotation/skew
+    const sx = Math.tan(((el.skewX || 0) * Math.PI) / 180);
+    const sy = Math.tan(((el.skewY || 0) * Math.PI) / 180);
+    const ux = midX + sx * midY;
+    const uy = sy * midX + midY;
+    const rad = ((el.rotation || 0) * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+
+    el.cx = Number((el.cx + ux * cos - uy * sin).toFixed(2));
+    el.cy = Number((el.cy + ux * sin + uy * cos).toFixed(2));
+    el.w = newW;
+    el.h = newH;
+    el.baseW = newW;
+    el.baseH = newH;
+
+    for (const s of el.strokes) {
+      if (!s || !Array.isArray(s.points)) continue;
+      for (const pt of s.points) {
+        pt.x = Number((pt.x - midX).toFixed(2));
+        pt.y = Number((pt.y - midY).toFixed(2));
+      }
+    }
+    return el;
   }
 
   function buildGridCells(widthDots, heightDots, grid, existingTexts = [], stylePreset = {}) {
@@ -949,6 +1140,65 @@ const M1Templates = (() => {
     };
   }
 
+  function buildFilmCollageDoc(widthMm = 40, heightMm = 30) {
+    const { widthDots, heightDots } = paperToDots({ widthMm, heightMm });
+    const usableH = Math.max(80, heightDots - 20);
+    const frameW = Math.round(clamp(widthDots * 0.86, 120, widthDots - 16));
+    const frameH = Math.round(clamp(usableH * 0.42, 46, 160));
+    const gap = Math.max(4, Math.round(usableH * 0.025));
+    const topCy = Math.round(10 + frameH / 2);
+    const botCy = Math.round(topCy + frameH + gap);
+    const labelCy = Math.min(heightDots - 12, Math.round(botCy + frameH / 2 + 12));
+
+    return {
+      schemaVersion: 1,
+      name: "双格胶片",
+      paper: { widthMm, heightMm },
+      threshold: 170,
+      concentration: 75,
+      grid: defaultGrid(),
+      elements: [
+        createImageElement({
+          dataUrl: SAMPLE_FILM_TOP_ART,
+          naturalWidth: 240,
+          naturalHeight: 96,
+          cx: Math.round(widthDots / 2),
+          cy: topCy,
+          w: frameW,
+          h: frameH,
+          mode: "atkinson",
+          frame: "film",
+        }),
+        createImageElement({
+          dataUrl: SAMPLE_FILM_BOT_ART,
+          naturalWidth: 240,
+          naturalHeight: 96,
+          cx: Math.round(widthDots / 2),
+          cy: botCy,
+          w: frameW,
+          h: frameH,
+          mode: "atkinson",
+          frame: "film",
+        }),
+        createTextElement({
+          text: "35MM · 01 / 02",
+          cx: Math.round(widthDots / 2),
+          cy: labelCy,
+          w: frameW,
+          h: 18,
+          fontFamily: "mono",
+          fontSize: 11,
+          fontWeight: 700,
+          letterSpacing: 1,
+          shade: 72,
+          dither: "atkinson",
+          padding: 1,
+          autoFit: true,
+        }),
+      ],
+    };
+  }
+
   // Built-in quick grid buttons
   const QUICK_GRIDS = [
     { label: "自由", rows: 0, cols: 0 },
@@ -1018,6 +1268,15 @@ const M1Templates = (() => {
       thumb: "collage",
       desc: "胶带相框 + 竖排标题拼贴",
       build: (w, h) => buildJournalCollageDoc(w, h),
+    },
+    {
+      id: "builtin_film_collage",
+      name: "双格胶片",
+      category: "creative",
+      tag: "胶片",
+      thumb: "filmCollage",
+      desc: "双格 35mm 胶片拼贴 + 编号",
+      build: (w, h) => buildFilmCollageDoc(w, h),
     },
     {
       id: "creative_blank",
@@ -1133,7 +1392,7 @@ const M1Templates = (() => {
 
     const rawElements = Array.isArray(raw.elements) ? raw.elements : [];
     const elements = rawElements
-      .filter((item) => item && typeof item === "object" && ["text", "image", "shape"].includes(item.type))
+      .filter((item) => item && typeof item === "object" && ["text", "image", "shape", "doodle"].includes(item.type))
       .map((item) => {
         if (item.type === "text") {
           const hasShade = item.shade !== undefined && Number.isFinite(Number(item.shade));
@@ -1186,6 +1445,36 @@ const M1Templates = (() => {
             visible: item.visible !== false,
           });
         }
+        if (item.type === "doodle") {
+          const hasShade = item.shade !== undefined && Number.isFinite(Number(item.shade));
+          const safeTone = VALID_TONES.includes(item.tone)
+            ? item.tone
+            : hasShade
+              ? shadeToTone(item.shade)
+              : "black";
+          const safeShade = hasShade
+            ? clamp(Math.round(Number(item.shade)), 0, 100)
+            : (TONE_TO_SHADE[safeTone] ?? 100);
+          return createDoodleElement({
+            ...item,
+            id: typeof item.id === "string" && item.id ? item.id : makeId("ddl"),
+            cx: Number.isFinite(Number(item.cx)) ? Number(item.cx) : paperInfo.widthDots / 2,
+            cy: Number.isFinite(Number(item.cy)) ? Number(item.cy) : paperInfo.heightDots / 2,
+            w: clamp(Number(item.w) || 120, 12, 800),
+            h: clamp(Number(item.h) || 120, 12, 800),
+            baseW: Number.isFinite(Number(item.baseW)) && Number(item.baseW) > 0 ? clamp(Number(item.baseW), 12, 800) : null,
+            baseH: Number.isFinite(Number(item.baseH)) && Number(item.baseH) > 0 ? clamp(Number(item.baseH), 12, 800) : null,
+            rotation: clamp(Number(item.rotation) || 0, -180, 180),
+            skewX: clamp(Number(item.skewX) || 0, -45, 45),
+            skewY: clamp(Number(item.skewY) || 0, -30, 30),
+            strokeScale: Number.isFinite(Number(item.strokeScale)) ? clamp(Number(item.strokeScale), 0.25, 4) : 1,
+            shade: safeShade,
+            tone: safeTone,
+            dither: VALID_TEXT_DITHERS.includes(item.dither) ? item.dither : "atkinson",
+            strokes: sanitizeDoodleStrokes(item.strokes),
+            visible: item.visible !== false,
+          });
+        }
         return createImageElement({
           ...item,
           id: typeof item.id === "string" && item.id ? item.id : makeId("img"),
@@ -1199,6 +1488,8 @@ const M1Templates = (() => {
           mode: VALID_IMAGE_MODES.includes(item.mode) ? item.mode : "lineartAtkinson",
           threshold: clamp(Number(item.threshold) || 170, 30, 240),
           contrast: clamp(Number(item.contrast) || 0, -100, 100),
+          flipX: Boolean(item.flipX),
+          flipY: Boolean(item.flipY),
           curvePoints: sanitizeCurvePoints(item.curvePoints),
           edgeMode: VALID_EDGE_MODES.includes(item.edgeMode) ? item.edgeMode : "none",
           edgeStrength: clamp(Math.round(Number(item.edgeStrength) || 0), 0, 100),
@@ -1289,6 +1580,9 @@ const M1Templates = (() => {
     createTextElement,
     createShapeElement,
     createImageElement,
+    createDoodleElement,
+    sanitizeDoodleStrokes,
+    normalizeDoodleBounds,
     buildGridCells,
     buildFreeDoc,
     buildGridPresetDoc,

@@ -116,19 +116,18 @@
                 </svg>
                 <span>文字</span>
               </button>
-              <button type="button" class="add-tile" data-add="roundRect" title="添加圆角框">
+              <button type="button" class="add-tile" data-add="draw" title="手绘涂鸦 (支持压感)">
+                <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
+                  <path d="M15 5l4 4"></path>
+                </svg>
+                <span>画笔</span>
+              </button>
+              <button type="button" class="add-tile" data-add="roundRect" title="添加图形或线框">
                 <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <rect x="4" y="5" width="16" height="14" rx="3.5"></rect>
                 </svg>
                 <span>图形</span>
-              </button>
-              <button type="button" class="add-tile" data-add="dashedLine" title="添加分割线">
-                <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M3 12h4"></path>
-                  <path d="M10 12h4"></path>
-                  <path d="M17 12h4"></path>
-                </svg>
-                <span>线框</span>
               </button>
             </div>
           </section>
@@ -296,7 +295,8 @@
               <button type="button" class="symbol-btn" data-symbol="✓">✓</button>
               <button type="button" class="symbol-btn" data-symbol="⚠">⚠</button>
               <button type="button" class="symbol-btn" data-symbol="☎">☎</button>
-              <button type="button" class="symbol-btn" data-symbol="⚡">⚡</button>
+              <button type="button" class="symbol-btn" data-symbol="⚡&#xFE0E;">⚡&#xFE0E;</button>
+              <button type="button" class="symbol-btn" data-symbol="❖">❖</button>
               <button type="button" class="symbol-btn" data-symbol="①">①</button>
               <button type="button" class="symbol-btn" data-symbol="②">②</button>
               <button type="button" class="symbol-btn" data-symbol="③">③</button>
@@ -336,6 +336,12 @@
                 <path d="M9 20h6"></path>
               </svg>
               <span>文字</span>
+            </button>
+            <button type="button" id="tb-draw" class="btn btn-sm" title="手绘涂鸦 (支持压感)" aria-pressed="false">
+              <svg class="ico-sm" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
+              </svg>
+              <span>画笔</span>
             </button>
             <span class="divider" aria-hidden="true"></span>
             <button type="button" id="tb-undo" class="btn btn-sm btn-icon" title="撤销 (⌘Z)" aria-label="撤销" disabled>
@@ -463,13 +469,36 @@
               </button>
             </div>
 
-            <button type="button" id="btn-export-png" class="btn btn-sm btn-icon" title="导出 PNG" aria-label="导出 PNG">
-              <svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 3v12"></path>
-                <path d="M8 11l4 4 4-4"></path>
-                <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path>
-              </svg>
-            </button>
+            <div class="export-wrap" id="export-wrap">
+              <button type="button" id="btn-export-png" class="btn btn-sm btn-icon" title="存图" aria-label="存图" aria-expanded="false" aria-controls="export-popover">
+                <svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3v12"></path>
+                  <path d="M8 11l4 4 4-4"></path>
+                  <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path>
+                </svg>
+              </button>
+              <div id="export-popover" class="export-popover" role="menu" aria-label="导出选项">
+                <button type="button" id="btn-export-share" class="export-item" role="menuitem">
+                  <svg class="ico-sm" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+                    <circle cx="8.5" cy="9.5" r="1.4"></circle>
+                    <path d="M21 15.5l-5-4.5-6 6"></path>
+                  </svg>
+                  <span class="export-item-text">纸感分享图</span>
+                  <span class="export-item-meta">3× PNG</span>
+                </button>
+                <button type="button" id="btn-export-dots" class="export-item" role="menuitem">
+                  <svg class="ico-sm" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="4" y="4" width="6" height="6" rx="1"></rect>
+                    <rect x="14" y="4" width="6" height="6" rx="1"></rect>
+                    <rect x="4" y="14" width="6" height="6" rx="1"></rect>
+                    <rect x="14" y="14" width="6" height="6" rx="1"></rect>
+                  </svg>
+                  <span class="export-item-text">1-bit 原点阵</span>
+                  <span class="export-item-meta">PNG</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -480,6 +509,7 @@
             <canvas id="ruler-left" class="ruler-left"></canvas>
             <div id="paper-surface" class="paper-surface">
               <canvas id="label" aria-label="热敏标签预览"></canvas>
+              <canvas id="draw-live-canvas" class="draw-live-canvas" hidden></canvas>
               <svg id="overlay-svg" class="overlay-svg" aria-hidden="true"></svg>
               <div id="handles-layer" class="handles-layer"></div>
               <textarea id="inline-editor" class="inline-editor" hidden></textarea>
@@ -487,6 +517,28 @@
             </div>
           </div>
           <div id="drop-overlay" class="drop-overlay" hidden>松手插入图片或模板 JSON</div>
+        </div>
+
+        <!-- Floating Draw / Doodle Bar -->
+        <div id="draw-bar" class="draw-bar" hidden role="toolbar" aria-label="画笔工具">
+          <label class="draw-size" title="笔刷粗细">
+            <span id="draw-size-dot" class="draw-size-dot" aria-hidden="true"></span>
+            <input type="range" id="draw-size" min="1" max="14" value="3" step="0.5" aria-label="笔刷粗细">
+            <strong id="val-draw-size">3px</strong>
+          </label>
+          <span class="divider" aria-hidden="true"></span>
+          <div class="draw-shades" id="draw-shades" role="group" aria-label="墨色">
+            <button type="button" class="chip-btn is-active" data-draw-shade="100" title="纯黑 100%">黑</button>
+            <button type="button" class="chip-btn" data-draw-shade="70" title="深灰 70%">深</button>
+            <button type="button" class="chip-btn" data-draw-shade="50" title="中灰 50%">中</button>
+          </div>
+          <label class="toggle-pill draw-dither" title="开启柔细抖动灰阶笔触">
+            <input type="checkbox" id="draw-dither" checked>
+            <span>抖动</span>
+          </label>
+          <span class="divider" aria-hidden="true"></span>
+          <button type="button" id="btn-draw-undo" class="btn btn-xs" disabled title="撤销上一笔 (⌘Z)">撤销一笔</button>
+          <button type="button" id="btn-draw-done" class="btn btn-xs btn-primary" title="完成绘制 (Esc)">完成</button>
         </div>
 
         <div class="stage-footer">
@@ -501,7 +553,8 @@
               </svg>
             </button>
             <div id="shortcut-popover" class="shortcut-popover" role="tooltip">
-              <div class="shortcut-row"><span>编辑文字</span><kbd>双击</kbd></div>
+              <div class="shortcut-row"><span>编辑文字</span><kbd>双击文字</kbd></div>
+              <div class="shortcut-row"><span>替换照片</span><kbd>双击图片</kbd></div>
               <div class="shortcut-row"><span>粘贴图片</span><kbd>⌘V</kbd></div>
               <div class="shortcut-row"><span>撤销 / 重做</span><kbd>⌘Z / ⌘⇧Z</kbd></div>
               <div class="shortcut-row"><span>复制元素</span><kbd>⌘D</kbd></div>
@@ -775,10 +828,16 @@
           <div id="inspector-image" class="inspector-pane" hidden>
             <section class="card-section">
               <div class="section-head">
-                <h3>算法与调色</h3>
+                <h3>风格与算法</h3>
                 <div class="btn-row-tight">
-                  <button type="button" id="btn-compare-img" class="btn btn-xs btn-primary">全景对比</button>
-                  <button type="button" id="btn-replace-image" class="btn btn-xs">换图</button>
+                  <button type="button" id="btn-compare-img" class="btn btn-xs btn-primary">对比全部</button>
+                  <button type="button" id="btn-replace-image" class="btn btn-xs btn-icon" title="更换图片" aria-label="更换图片">
+                    <svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="3" y="4" width="18" height="16" rx="2.5"></rect>
+                      <circle cx="8.5" cy="9.5" r="1.4"></circle>
+                      <path d="M21 15.5l-5-4.5-6 6"></path>
+                    </svg>
+                  </button>
                 </div>
               </div>
 
@@ -805,6 +864,37 @@
                   </optgroup>
                 </select>
               </label>
+
+              <div class="img-quick-bar" role="group" aria-label="图片快捷操作">
+                <button type="button" id="btn-img-rot90" class="img-quick-btn" title="顺时针旋转 90°">
+                  <svg class="ico-sm" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 12a9 9 0 1 1-3-6.7L21 8"></path>
+                    <path d="M21 3v5h-5"></path>
+                  </svg>
+                  <span>90°</span>
+                </button>
+                <button type="button" id="btn-img-cover" class="img-quick-btn" title="等比铺满整张标签">
+                  <svg class="ico-sm" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"></path>
+                  </svg>
+                  <span>铺满</span>
+                </button>
+                <button type="button" id="btn-img-fit" class="img-quick-btn" title="完整适应画布">
+                  <svg class="ico-sm" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="4" y="4" width="16" height="16" rx="2.5"></rect>
+                    <rect x="8" y="8" width="8" height="8" rx="1"></rect>
+                  </svg>
+                  <span>适应</span>
+                </button>
+                <button type="button" id="btn-img-flipx" class="img-quick-btn" title="水平镜像翻转">
+                  <svg class="ico-sm" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3v18"></path>
+                    <path d="M8 7l-5 5 5 5V7z"></path>
+                    <path d="M16 7l5 5-5 5V7z"></path>
+                  </svg>
+                  <span>镜像</span>
+                </button>
+              </div>
 
               <label class="slider-field">
                 <div class="slider-head">
@@ -849,7 +939,7 @@
                 </button>
               </div>
               <div class="curve-wrap" title="点击加点 · 拖拽调节 · 双击删点">
-                <canvas id="curve-canvas" width="240" height="140" aria-label="亮度曲线编辑器"></canvas>
+                <canvas id="curve-canvas" width="240" height="124" aria-label="亮度曲线编辑器"></canvas>
               </div>
               <div id="curve-presets" class="curve-presets" role="group" aria-label="曲线预设"></div>
             </section>
@@ -886,7 +976,6 @@
               <div class="section-head">
                 <h3>变换</h3>
                 <div class="btn-row-tight">
-                  <button type="button" id="btn-img-fit" class="btn btn-xs">适应</button>
                   <button type="button" id="btn-img-center" class="btn btn-xs">居中</button>
                   <button type="button" id="btn-reset-img-transform" class="link-btn">归正</button>
                 </div>
@@ -1022,6 +1111,97 @@
               <div class="btn-row-wrap">
                 <button type="button" id="btn-dup-shp" class="btn btn-xs">复制</button>
                 <button type="button" id="btn-del-shp" class="btn btn-xs btn-danger-ghost">删除</button>
+              </div>
+            </section>
+          </div>
+
+          <!-- Doodle Element Inspector -->
+          <div id="inspector-doodle" class="inspector-pane" hidden>
+            <section class="card-section">
+              <div class="section-head">
+                <h3>手绘涂鸦</h3>
+                <button type="button" id="btn-doodle-continue" class="btn btn-xs btn-primary">继续画</button>
+              </div>
+
+              <label class="slider-field">
+                <div class="slider-head">
+                  <span>笔触粗细</span>
+                  <strong id="val-doodle-scale">100%</strong>
+                </div>
+                <input type="range" id="doodle-scale" min="50" max="220" value="100" step="5">
+              </label>
+
+              <div class="dither-segmented" id="prop-doodle-dither" role="group" aria-label="涂鸦灰度模式">
+                <button type="button" data-dither="atkinson" title="柔细抖动">柔细抖动</button>
+                <button type="button" data-dither="blueNoise" title="蓝噪声">蓝噪声</button>
+                <button type="button" data-dither="bayer" title="有序网点">网点</button>
+                <button type="button" data-dither="thermal5" title="5 阶平涂">平涂</button>
+              </div>
+
+              <label class="slider-field">
+                <div class="slider-head">
+                  <span>墨色深度</span>
+                  <strong id="val-doodle-shade">100%</strong>
+                </div>
+                <input type="range" id="prop-doodle-shade" min="10" max="100" value="100" step="1">
+              </label>
+
+              <div class="tone-swatches" id="prop-doodle-tone" role="group" aria-label="涂鸦快捷墨色">
+                <button type="button" class="tone-swatch" data-tone="black" title="纯黑 100%"><i style="background:#000"></i>黑</button>
+                <button type="button" class="tone-swatch" data-tone="dark" title="深灰 72%"><i style="background:#474747"></i>深</button>
+                <button type="button" class="tone-swatch" data-tone="mid" title="中灰 50%"><i style="background:#7e7e7e"></i>中</button>
+                <button type="button" class="tone-swatch" data-tone="light" title="浅灰 30%"><i style="background:#b5b5b5"></i>浅</button>
+                <button type="button" class="tone-swatch" data-tone="pale" title="淡灰 15%"><i style="background:#dadada"></i>淡</button>
+              </div>
+            </section>
+
+            <section class="card-section">
+              <div class="section-head">
+                <h3>变换</h3>
+                <button type="button" id="btn-reset-doodle-transform" class="link-btn">归正</button>
+              </div>
+              <label class="slider-field">
+                <div class="slider-head">
+                  <span>旋转</span>
+                  <div class="num-unit">
+                    <input type="number" id="doodle-rotation-num" class="mini-num" min="-180" max="180" step="1">
+                    <span>°</span>
+                  </div>
+                </div>
+                <input type="range" id="doodle-rotation" min="-180" max="180" step="1">
+              </label>
+              <label class="slider-field">
+                <div class="slider-head">
+                  <span>斜切 X</span>
+                  <div class="num-unit">
+                    <input type="number" id="doodle-skewx-num" class="mini-num" min="-45" max="45" step="1">
+                    <span>°</span>
+                  </div>
+                </div>
+                <input type="range" id="doodle-skewx" min="-45" max="45" step="1">
+              </label>
+              <div class="field-grid-2">
+                <label class="compact-field">
+                  <span>X mm</span>
+                  <input type="number" id="doodle-x" step="0.5">
+                </label>
+                <label class="compact-field">
+                  <span>Y mm</span>
+                  <input type="number" id="doodle-y" step="0.5">
+                </label>
+                <label class="compact-field">
+                  <span>宽 mm</span>
+                  <input type="number" id="doodle-w" min="2" step="0.5">
+                </label>
+                <label class="compact-field">
+                  <span>高 mm</span>
+                  <input type="number" id="doodle-h" min="2" step="0.5">
+                </label>
+              </div>
+              <div class="btn-row-wrap">
+                <button type="button" id="btn-center-doodle" class="btn btn-xs">居中</button>
+                <button type="button" id="btn-dup-doodle" class="btn btn-xs">复制</button>
+                <button type="button" id="btn-del-doodle" class="btn btn-xs btn-danger-ghost">删除</button>
               </div>
             </section>
           </div>

@@ -1238,12 +1238,25 @@ const M1Renderer = (() => {
     return TONE_TO_SHADE[el.tone] ?? 100;
   }
 
+  function measureTextElementHeight(el) {
+    if (!el) return 36;
+    ensureMaskSize(Math.max(16, maskCanvas ? maskCanvas.width : 16), Math.max(16, maskCanvas ? maskCanvas.height : 16));
+    maskCtx.save();
+    const layout = layoutText(maskCtx, { ...el, autoFit: false });
+    maskCtx.restore();
+    const pad = el.padding ?? 4;
+    const blockH = layout.lines.length * layout.linePx;
+    const emojiExtra = hasColorEmoji(el.text) ? Math.ceil(layout.size * 0.14) : 0;
+    return Math.max(16, Math.ceil(blockH + pad * 2 + 4 + emojiExtra));
+  }
+
   function renderTextToBuffer(monoBits, widthDots, heightDots, el, threshold, previewCtx) {
     const hasText = Boolean(el.text && el.text.length > 0);
     const effectiveBg = el.invert ? "black" : (el.bgTone || "none");
     if (!hasText && !el.border && effectiveBg === "none") return;
 
-    const region = clampedBounds(el, widthDots, heightDots, 18);
+    const regionPad = Math.max(24, Math.ceil((el.fontSize || 24) * 0.5));
+    const region = clampedBounds(el, widthDots, heightDots, regionPad);
     if (region.bw <= 0 || region.bh <= 0) return;
     const hw = el.w / 2;
     const hh = el.h / 2;
@@ -1382,6 +1395,161 @@ const M1Renderer = (() => {
     maskCtx.restore();
 
     compositeMaskWithTone(monoBits, widthDots, heightDots, region, threshold, el.tone || "black", previewCtx);
+  }
+
+  /**
+   * Draw a single pressure-sensitive stroke with quadratic midpoint smoothing and round caps.
+   * Coordinates in stroke.points are in the current canvas transform space.
+   */
+  function drawDoodleStrokePath(ctx, stroke, strokeScale = 1) {
+    if (!stroke || !Array.isArray(stroke.points) || stroke.points.length === 0) return;
+    const pts = stroke.points;
+    const baseSize = clampNum(Number(stroke.size) || 3, 0.5, 48) * clampNum(Number(strokeScale) || 1, 0.25, 4);
+    const widthForPressure = (p) => {
+      const cp = clampNum(Number.isFinite(Number(p)) ? Number(p) : 0.6, 0.15, 1);
+      return Math.max(1, baseSize * (0.4 + 0.9 * cp));
+    };
+
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    if (pts.length === 1) {
+      const r = widthForPressure(pts[0].p) / 2;
+      ctx.beginPath();
+      ctx.arc(pts[0].x, pts[0].y, r, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+
+    if (pts.length === 2) {
+      const avgP = ((pts[0].p ?? 0.6) + (pts[1].p ?? 0.6)) * 0.5;
+      ctx.lineWidth = widthForPressure(avgP);
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      ctx.lineTo(pts[1].x, pts[1].y);
+      ctx.stroke();
+      return;
+    }
+
+    // First half-segment: pts[0] -> mid(0, 1)
+    let prevMidX = (pts[0].x + pts[1].x) * 0.5;
+    let prevMidY = (pts[0].y + pts[1].y) * 0.5;
+    ctx.lineWidth = widthForPressure(((pts[0].p ?? 0.6) + (pts[1].p ?? 0.6)) * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    ctx.lineTo(prevMidX, prevMidY);
+    ctx.stroke();
+
+    // Interior smooth quadratic midpoint segments
+    for (let i = 1; i < pts.length - 1; i++) {
+      const cur = pts[i];
+      const next = pts[i + 1];
+      const nextMidX = (cur.x + next.x) * 0.5;
+      const nextMidY = (cur.y + next.y) * 0.5;
+      const pPrev = pts[i - 1].p ?? 0.6;
+      const pCur = cur.p ?? 0.6;
+      const pNext = next.p ?? 0.6;
+      const avgP = pPrev * 0.25 + pCur * 0.5 + pNext * 0.25;
+
+      ctx.lineWidth = widthForPressure(avgP);
+      ctx.beginPath();
+      ctx.moveTo(prevMidX, prevMidY);
+      ctx.quadraticCurveTo(cur.x, cur.y, nextMidX, nextMidY);
+      ctx.stroke();
+
+      prevMidX = nextMidX;
+      prevMidY = nextMidY;
+    }
+
+    // Final half-segment: mid(n-2, n-1) -> pts[n-1]
+    const last = pts[pts.length - 1];
+    const prev = pts[pts.length - 2];
+    ctx.lineWidth = widthForPressure(((prev.p ?? 0.6) + (last.p ?? 0.6)) * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(prevMidX, prevMidY);
+    ctx.lineTo(last.x, last.y);
+    ctx.stroke();
+  }
+
+  function renderDoodleToBuffer(monoBits, widthDots, heightDots, el, threshold, previewCtx) {
+    if (!el || !Array.isArray(el.strokes) || el.strokes.length === 0) return;
+
+    const strokeScale = clampNum(Number(el.strokeScale) || 1, 0.25, 4);
+    let maxBrush = 4;
+    for (const s of el.strokes) {
+      if (s && Number.isFinite(Number(s.size))) {
+        const w = Number(s.size) * strokeScale * 1.3;
+        if (w > maxBrush) maxBrush = w;
+      }
+    }
+    const pad = Math.max(16, Math.ceil(maxBrush + 6));
+    const region = clampedBounds(el, widthDots, heightDots, pad);
+    if (region.bw <= 0 || region.bh <= 0) return;
+
+    const scaleX = Number.isFinite(Number(el.baseW)) && el.baseW > 0 ? el.w / el.baseW : 1;
+    const scaleY = Number.isFinite(Number(el.baseH)) && el.baseH > 0 ? el.h / el.baseH : 1;
+    const defaultShade = resolveTextShade(el);
+    const defaultDither =
+      el.dither === "atkinson" || el.dither === "blueNoise" || el.dither === "bayer" || el.dither === "thermal5"
+        ? el.dither
+        : "atkinson";
+
+    // Batch consecutive strokes with identical (shade, dither) so overlapping strokes blend cleanly
+    let batch = [];
+    let batchShade = null;
+    let batchDither = null;
+
+    const flushBatch = () => {
+      if (batch.length === 0) return;
+      maskCtx.clearRect(region.x0, region.y0, region.bw, region.bh);
+      maskCtx.save();
+      applyElementTransform(maskCtx, el);
+      if (scaleX !== 1 || scaleY !== 1) {
+        maskCtx.scale(scaleX, scaleY);
+      }
+      maskCtx.fillStyle = "#000000";
+      maskCtx.strokeStyle = "#000000";
+      for (const s of batch) {
+        drawDoodleStrokePath(maskCtx, s, strokeScale);
+      }
+      maskCtx.restore();
+
+      compositeTextMaskToBuffer(
+        monoBits,
+        widthDots,
+        heightDots,
+        region,
+        threshold,
+        {
+          shade: batchShade,
+          dither: batchDither,
+          tone: shadeToTone(batchShade),
+          isInverted: false,
+          containsEmoji: false,
+        },
+        previewCtx
+      );
+      batch = [];
+    };
+
+    for (const stroke of el.strokes) {
+      if (!stroke || !Array.isArray(stroke.points) || stroke.points.length === 0) continue;
+      const sShade = Number.isFinite(Number(stroke.shade))
+        ? clampNum(Math.round(Number(stroke.shade)), 0, 100)
+        : defaultShade;
+      const sDither =
+        stroke.dither === "atkinson" || stroke.dither === "blueNoise" || stroke.dither === "bayer" || stroke.dither === "thermal5"
+          ? stroke.dither
+          : defaultDither;
+
+      if (batch.length > 0 && (sShade !== batchShade || sDither !== batchDither)) {
+        flushBatch();
+      }
+      batchShade = sShade;
+      batchDither = sDither;
+      batch.push(stroke);
+    }
+    flushBatch();
   }
 
   function processImageToCanvas(img, tw, th, opts) {
@@ -1852,6 +2020,7 @@ const M1Renderer = (() => {
     const ny = Math.max(4, Math.round(h / (r * 3.1)));
     const pitchX = w / nx;
     const pitchY = h / ny;
+    const safeR = Math.min(r, Math.min(pitchX, pitchY) * 0.36);
 
     ctx.beginPath();
     ctx.moveTo(-hw, -hh);
@@ -1859,32 +2028,32 @@ const M1Renderer = (() => {
     // Top edge (left -> right) with inward semicircular notches
     for (let i = 0; i < nx; i++) {
       const cx = -hw + (i + 0.5) * pitchX;
-      ctx.lineTo(cx - r, -hh);
-      ctx.arc(cx, -hh, r, Math.PI, 0, true);
+      ctx.lineTo(cx - safeR, -hh);
+      ctx.arc(cx, -hh, safeR, Math.PI, 0, true);
     }
     ctx.lineTo(hw, -hh);
 
     // Right edge (top -> bottom)
     for (let i = 0; i < ny; i++) {
       const cy = -hh + (i + 0.5) * pitchY;
-      ctx.lineTo(hw, cy - r);
-      ctx.arc(hw, cy, r, -Math.PI / 2, Math.PI / 2, true);
+      ctx.lineTo(hw, cy - safeR);
+      ctx.arc(hw, cy, safeR, -Math.PI / 2, Math.PI / 2, true);
     }
     ctx.lineTo(hw, hh);
 
     // Bottom edge (right -> left)
     for (let i = nx - 1; i >= 0; i--) {
       const cx = -hw + (i + 0.5) * pitchX;
-      ctx.lineTo(cx + r, hh);
-      ctx.arc(cx, hh, r, 0, Math.PI, true);
+      ctx.lineTo(cx + safeR, hh);
+      ctx.arc(cx, hh, safeR, 0, Math.PI, true);
     }
     ctx.lineTo(-hw, hh);
 
     // Left edge (bottom -> top)
     for (let i = ny - 1; i >= 0; i--) {
       const cy = -hh + (i + 0.5) * pitchY;
-      ctx.lineTo(-hw, cy + r);
-      ctx.arc(-hw, cy, r, Math.PI / 2, -Math.PI / 2, true);
+      ctx.lineTo(-hw, cy + safeR);
+      ctx.arc(-hw, cy, safeR, Math.PI / 2, -Math.PI / 2, true);
     }
     ctx.closePath();
   }
@@ -1929,10 +2098,10 @@ const M1Renderer = (() => {
     ctx.strokeStyle = "#000000";
     ctx.lineWidth = 1;
     ctx.setLineDash([1.5, 2.5]);
-    for (let sx = -htw - tapeH; sx <= htw + tapeH; sx += 4) {
+    for (let sx = -htw - tapeH; sx <= htw + tapeH; sx += 3.5) {
       ctx.beginPath();
       ctx.moveTo(sx, -hth - 1);
-      ctx.lineTo(sx + tapeH * 0.75, hth + 1);
+      ctx.lineTo(sx + tapeH * 0.72, hth + 1);
       ctx.stroke();
     }
     ctx.setLineDash([]);
@@ -1945,27 +2114,42 @@ const M1Renderer = (() => {
     ctx.restore();
   }
 
+  function drawPhotoInRect(ctx, processedCanvas, rect, flipX, flipY) {
+    if (!flipX && !flipY) {
+      ctx.drawImage(processedCanvas, rect.x, rect.y, rect.w, rect.h);
+      return;
+    }
+    ctx.save();
+    ctx.translate(rect.x + rect.w / 2, rect.y + rect.h / 2);
+    ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1);
+    ctx.drawImage(processedCanvas, -rect.w / 2, -rect.h / 2, rect.w, rect.h);
+    ctx.restore();
+  }
+
   /**
    * Draw processed image + artistic photo frame in element local space (-w/2..w/2, -h/2..h/2).
+   * flipX/flipY flips ONLY the inner photo while keeping frame chrome (e.g. macWindow close box) authentic.
    */
-  function drawFramedImage(ctx, processedCanvas, w, h, frame) {
+  function drawFramedImage(ctx, processedCanvas, w, h, frame, opts = {}) {
     const layout = computeFrameLayout(frame, w, h);
     const { photoRect } = layout;
     const hw = w / 2;
     const hh = h / 2;
     const f = layout.frame;
+    const flipX = Boolean(opts && opts.flipX);
+    const flipY = Boolean(opts && opts.flipY);
 
     ctx.imageSmoothingEnabled = false;
 
     if (f === "none") {
-      ctx.drawImage(processedCanvas, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+      drawPhotoInRect(ctx, processedCanvas, photoRect, flipX, flipY);
       return;
     }
 
     if (f === "polaroid") {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(-hw, -hh, w, h);
-      ctx.drawImage(processedCanvas, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+      drawPhotoInRect(ctx, processedCanvas, photoRect, flipX, flipY);
       // Outer hairline border
       ctx.strokeStyle = "#000000";
       ctx.lineWidth = 1.2;
@@ -1983,7 +2167,7 @@ const M1Renderer = (() => {
       ctx.strokeStyle = "#000000";
       ctx.lineWidth = 1.2;
       ctx.stroke();
-      ctx.drawImage(processedCanvas, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+      drawPhotoInRect(ctx, processedCanvas, photoRect, flipX, flipY);
       ctx.lineWidth = 1;
       ctx.strokeRect(photoRect.x - 0.5, photoRect.y - 0.5, photoRect.w + 1, photoRect.h + 1);
       return;
@@ -1993,7 +2177,7 @@ const M1Renderer = (() => {
       // Solid 35mm dark cinema border
       ctx.fillStyle = "#000000";
       ctx.fillRect(-hw, -hh, w, h);
-      ctx.drawImage(processedCanvas, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+      drawPhotoInRect(ctx, processedCanvas, photoRect, flipX, flipY);
 
       // Crisp white sprocket perforations along both cinema rails
       ctx.fillStyle = "#ffffff";
@@ -2037,7 +2221,7 @@ const M1Renderer = (() => {
     if (f === "double") {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(-hw, -hh, w, h);
-      ctx.drawImage(processedCanvas, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+      drawPhotoInRect(ctx, processedCanvas, photoRect, flipX, flipY);
       ctx.strokeStyle = "#000000";
       ctx.lineWidth = 1.2;
       ctx.strokeRect(-hw + 0.6, -hh + 0.6, Math.max(1, w - 1.2), Math.max(1, h - 1.2));
@@ -2059,7 +2243,7 @@ const M1Renderer = (() => {
       ctx.beginPath();
       ctx.ellipse(0, 0, layout.irx, layout.iry, 0, 0, Math.PI * 2);
       ctx.clip();
-      ctx.drawImage(processedCanvas, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+      drawPhotoInRect(ctx, processedCanvas, photoRect, flipX, flipY);
       ctx.restore();
 
       // Crisp solid inner ring
@@ -2082,7 +2266,7 @@ const M1Renderer = (() => {
     if (f === "tape") {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(-hw, -hh, w, h);
-      ctx.drawImage(processedCanvas, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+      drawPhotoInRect(ctx, processedCanvas, photoRect, flipX, flipY);
       ctx.strokeStyle = "#000000";
       ctx.lineWidth = 1;
       ctx.strokeRect(-hw + 0.5, -hh + 0.5, Math.max(1, w - 1), Math.max(1, h - 1));
@@ -2130,8 +2314,8 @@ const M1Renderer = (() => {
       ctx.fillStyle = "#000000";
       ctx.fillRect(wx, wy + titleH, ww, 1);
 
-      // Photo inside window body
-      ctx.drawImage(processedCanvas, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+      // Photo inside window body (flips photo only; close box stays top-left!)
+      drawPhotoInRect(ctx, processedCanvas, photoRect, flipX, flipY);
 
       // Crisp outer 1.5px window border
       ctx.strokeStyle = "#000000";
@@ -2140,7 +2324,7 @@ const M1Renderer = (() => {
       return;
     }
 
-    ctx.drawImage(processedCanvas, photoRect.x, photoRect.y, photoRect.w, photoRect.h);
+    drawPhotoInRect(ctx, processedCanvas, photoRect, flipX, flipY);
   }
 
   function getProcessedImageCanvas(el, img, targetW, targetH) {
@@ -2167,11 +2351,14 @@ const M1Renderer = (() => {
     if (!img) return null;
 
     const frame = opts.frame || "none";
-    if (frame === "none") {
+    const flipX = Boolean(opts.flipX);
+    const flipY = Boolean(opts.flipY);
+
+    if (frame === "none" && !flipX && !flipY) {
       return processImageToCanvas(img, tw, th, opts);
     }
 
-    const pad = frame === "tape" ? 10 : frame === "macWindow" ? 4 : 2;
+    const pad = frame === "none" ? 0 : frame === "tape" ? 10 : frame === "macWindow" ? 4 : 2;
     const innerW = Math.max(12, tw - pad * 2);
     const innerH = Math.max(12, th - pad * 2);
     const layout = computeFrameLayout(frame, innerW, innerH);
@@ -2187,7 +2374,7 @@ const M1Renderer = (() => {
     octx.fillRect(0, 0, tw, th);
     octx.save();
     octx.translate(tw / 2, th / 2);
-    drawFramedImage(octx, processed.canvas, innerW, innerH, frame);
+    drawFramedImage(octx, processed.canvas, innerW, innerH, frame, { flipX, flipY });
     octx.restore();
 
     const imgData = octx.getImageData(0, 0, tw, th);
@@ -2219,7 +2406,10 @@ const M1Renderer = (() => {
     maskCtx.clearRect(region.x0, region.y0, region.bw, region.bh);
     maskCtx.save();
     applyElementTransform(maskCtx, el);
-    drawFramedImage(maskCtx, processed, el.w, el.h, frame);
+    drawFramedImage(maskCtx, processed, el.w, el.h, frame, {
+      flipX: Boolean(el.flipX),
+      flipY: Boolean(el.flipY),
+    });
     maskCtx.restore();
 
     if (previewCtx) {
@@ -2550,6 +2740,8 @@ const M1Renderer = (() => {
         renderImageToBuffer(monoBits, widthDots, heightDots, el, onAsyncImageLoad, previewCtx);
       } else if (el.type === "text") {
         renderTextToBuffer(monoBits, widthDots, heightDots, el, threshold, previewCtx);
+      } else if (el.type === "doodle") {
+        renderDoodleToBuffer(monoBits, widthDots, heightDots, el, threshold, previewCtx);
       }
     }
 
@@ -2593,6 +2785,68 @@ const M1Renderer = (() => {
       inkRatio: blackDots / (widthDots * heightDots),
       isEmpty: blackDots === 0,
     };
+  }
+
+  /**
+   * Render a high-resolution shareable presentation PNG canvas with a soft
+   * blush-neutral studio mat, rounded die-cut sticker shadow, and crisp
+   * scale× upscaled thermal-paper density simulation.
+   */
+  function renderShareablePaperCanvas(doc, scale = 3) {
+    const s = clampNum(Math.round(Number(scale) || 3), 1, 6);
+    const rendered = renderDocument(doc, { previewMode: "paper" });
+    const sw = rendered.widthDots * s;
+    const sh = rendered.heightDots * s;
+    const pad = Math.round(Math.max(32, Math.min(sw, sh) * 0.14));
+    const outW = sw + pad * 2;
+    const outH = sh + pad * 2;
+    const cornerR = Math.round(4.5 * s);
+
+    const out = document.createElement("canvas");
+    out.width = outW;
+    out.height = outH;
+    const octx = out.getContext("2d");
+
+    // Subtle warm Oink blush/neutral studio presentation mat
+    if (typeof octx.createLinearGradient === "function") {
+      const grad = octx.createLinearGradient(0, 0, outW, outH);
+      grad.addColorStop(0, "#faf5f7");
+      grad.addColorStop(0.55, "#f5eff2");
+      grad.addColorStop(1, "#efe8ec");
+      octx.fillStyle = grad;
+    } else {
+      octx.fillStyle = "#f5eff2";
+    }
+    octx.fillRect(0, 0, outW, outH);
+
+    // Crisp multi-layer realistic die-cut sticker drop shadow
+    octx.save();
+    octx.shadowColor = "rgba(27, 28, 34, 0.13)";
+    octx.shadowBlur = Math.round(14 * s);
+    octx.shadowOffsetX = 0;
+    octx.shadowOffsetY = Math.round(5 * s);
+    octx.fillStyle = "#fcfbf8";
+    drawRoundedRectPath(octx, pad, pad, sw, sh, cornerR);
+    octx.fill();
+    octx.restore();
+
+    // Crisp nearest-neighbor scale× thermal paper sticker clipped to die-cut rounded corners
+    octx.save();
+    drawRoundedRectPath(octx, pad, pad, sw, sh, cornerR);
+    octx.clip();
+    octx.imageSmoothingEnabled = false;
+    octx.drawImage(rendered.canvas, 0, 0, rendered.widthDots, rendered.heightDots, pad, pad, sw, sh);
+    octx.restore();
+
+    // Subtle tactile die-cut sticker edge hairline
+    octx.save();
+    drawRoundedRectPath(octx, pad + 0.5, pad + 0.5, sw - 1, sh - 1, cornerR);
+    octx.strokeStyle = "rgba(27, 28, 34, 0.08)";
+    octx.lineWidth = Math.max(1, s * 0.4);
+    octx.stroke();
+    octx.restore();
+
+    return out;
   }
 
   function renderTestLabel(paper) {
@@ -2651,7 +2905,9 @@ const M1Renderer = (() => {
     splitGraphemes,
     computeFrameLayout,
     drawFramedImage,
+    drawDoodleStrokePath,
     renderThermalPaperPreview,
+    renderShareablePaperCanvas,
     sampleToneBit,
     registerImage,
     renderImageModePreview,
@@ -2662,6 +2918,7 @@ const M1Renderer = (() => {
     getWorldBounds,
     hitTestElement,
     layoutText,
+    measureTextElementHeight,
     renderDocument,
     renderTestLabel,
   };
