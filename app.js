@@ -185,14 +185,32 @@
   };
 
   // DOM References
+  const appShell = $("app-shell");
   const connectButton = $("connect");
   const printButton = $("print");
   const testButton = $("test");
+  const emptyPrintTestBtn = $("empty-print-test");
   const copiesInput = $("copies");
   const statusPill = $("status");
   const statusText = $("status-text");
   const widthSelect = $("width");
   const heightInput = $("height");
+  const paperBar = $("paper-bar");
+  const mobilePaperTrigger = $("btn-mobile-paper");
+  const mobilePaperLabel = $("mobile-paper-label");
+  const mobileSelBar = $("mobile-sel-bar");
+  const mobileSheetTitle = $("mobile-sheet-title");
+  const mobileExpandBtn = $("btn-mobile-sheet-expand");
+  const mobileDockPropLabel = $("mobile-dock-prop-label");
+  const mobileDockPropDot = $("mobile-dock-prop-dot");
+  const mobileDockLayersDot = $("mobile-dock-layers-dot");
+  const webviewBanner = $("webview-banner");
+
+  const mobileQuery = window.matchMedia ? window.matchMedia("(max-width: 860px)") : { matches: false };
+  function isMobileLayout() {
+    return Boolean(mobileQuery.matches);
+  }
+  let mobileToastTimer = null;
 
   const stageSection = document.querySelector(".stage");
   const viewport = $("viewport");
@@ -329,6 +347,16 @@
     statusText.textContent = message;
     statusPill.toggleAttribute("data-error", type === "error");
     statusPill.toggleAttribute("data-connected", type === "connected");
+    if (appShell) appShell.dataset.bleState = type;
+    if (isMobileLayout() && statusPill) {
+      statusPill.classList.add("is-toast-visible");
+      clearTimeout(mobileToastTimer);
+      if (type !== "error" && !bleBusy) {
+        mobileToastTimer = setTimeout(() => {
+          statusPill.classList.remove("is-toast-visible");
+        }, 2800);
+      }
+    }
   }
 
   function getSelected() {
@@ -419,8 +447,11 @@
     const connected = Boolean(printer?.gatt.connected && transmitter);
     connectButton.disabled = bleBusy || !navigator.bluetooth;
     connectButton.textContent = connected ? "断开" : "连接";
+    connectButton.classList.toggle("is-connected", connected);
     printButton.disabled = bleBusy || !connected || !lastRenderResult || lastRenderResult.isEmpty;
-    testButton.disabled = bleBusy || !connected || !heightInput.checkValidity();
+    const testDisabled = bleBusy || !connected || !heightInput.checkValidity();
+    testButton.disabled = testDisabled;
+    if (emptyPrintTestBtn) emptyPrintTestBtn.disabled = testDisabled;
   }
 
   function flushCreditWaiters(granted = false) {
@@ -716,10 +747,15 @@
     } catch (error) {
       printer?.gatt.disconnect();
       resetBleState();
+      const rawMsg = String(error?.message || "");
       if (error.name === "NotFoundError") {
         report("未选择设备");
+      } else if (error.name === "NotAllowedError" || error.name === "SecurityError" || /permission|denied/i.test(rawMsg)) {
+        report("请开启手机蓝牙并允许附近设备权限", "error");
+      } else if (/adapter not available|bluetooth.*off|powered off/i.test(rawMsg)) {
+        report("请先打开手机蓝牙开关", "error");
       } else {
-        report(`连接失败：${error.message}`, "error");
+        report(`连接失败：${rawMsg || error.name}`, "error");
       }
     } finally {
       bleBusy = false;
@@ -792,6 +828,16 @@
     const copies = isTest ? 1 : M1Templates.clamp(Math.round(Number(copiesInput.value) || 1), 1, 20);
     copiesInput.value = String(copies);
 
+    // Keep Android screen awake during multi-copy BLE transmission
+    let wakeLock = null;
+    try {
+      if (navigator.wakeLock && typeof navigator.wakeLock.request === "function") {
+        wakeLock = await navigator.wakeLock.request("screen");
+      }
+    } catch {
+      wakeLock = null;
+    }
+
     try {
       const result = isTest
         ? M1Renderer.renderTestLabel(doc.paper)
@@ -851,6 +897,9 @@
       resetBleState();
       report(`中断：${error.message}`, "error");
     } finally {
+      if (wakeLock) {
+        wakeLock.release().catch(() => {});
+      }
       bleBusy = false;
       renderCanvasOnly();
       updatePrinterControls();
@@ -859,15 +908,21 @@
 
   printButton.addEventListener("click", () => printLabel(false));
   testButton.addEventListener("click", () => printLabel(true));
+  if (emptyPrintTestBtn) {
+    emptyPrintTestBtn.addEventListener("click", () => printLabel(true));
+  }
 
   // --- Zoom & Rulers ---
 
   function computeFitZoom() {
     const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
-    const availW = Math.max(200, viewport.clientWidth - 132);
-    const availH = Math.max(180, viewport.clientHeight - 132);
+    const mobile = isMobileLayout();
+    const padX = mobile ? 66 : 132;
+    const padY = mobile ? 76 : 132;
+    const availW = Math.max(mobile ? 180 : 200, viewport.clientWidth - padX);
+    const availH = Math.max(mobile ? 130 : 180, viewport.clientHeight - padY);
     const scale = Math.min(availW / widthDots, availH / heightDots);
-    return M1Templates.clamp(Number(scale.toFixed(2)), 0.75, 3.4);
+    return M1Templates.clamp(Number(scale.toFixed(2)), mobile ? 0.55 : 0.75, 3.4);
   }
 
   function applyZoom() {
@@ -1415,8 +1470,12 @@
     drawLiveCanvas.hidden = false;
     drawBar.hidden = false;
     hoveredId = null;
+    if (isMobileLayout()) {
+      setMobileSheetState("closed");
+    }
     syncDrawBarUI();
     renderOverlayAndHandles();
+    syncMobileSelectionBar();
   }
 
   function exitDrawMode() {
@@ -1635,11 +1694,62 @@
     return { v, h };
   }
 
+  // Touch multi-pointer tracking (pinch-to-zoom, 2-finger pan, 1-finger mat pan & double-tap)
+  const activeTouchPointers = new Map();
+  let pinchState = null; // { startDist, startZoom, startMidX, startMidY, startScrollLeft, startScrollTop }
+  let panState = null; // { pointerId, startX, startY, startScrollLeft, startScrollTop, moved }
+  let lastTouchTap = { time: 0, elId: null, x: 0, y: 0 };
+
+  function cancelActiveInteractionWithoutCommit() {
+    if (drawSession.active && drawSession.activeStroke) {
+      drawSession.activeStroke = null;
+      clearDrawLiveCanvas();
+    }
+    if (interaction) {
+      const el = doc.elements.find((e) => e.id === interaction.elId);
+      if (el && interaction.beforeDoc) {
+        const origEl = interaction.beforeDoc.elements.find((e) => e.id === interaction.elId);
+        if (origEl) Object.assign(el, origEl);
+      }
+      interaction = null;
+      snapGuides = [];
+      hideHud();
+      renderCanvasOnly();
+    }
+    panState = null;
+  }
+
+  function startPinchFromActiveTouches() {
+    const pts = Array.from(activeTouchPointers.values());
+    if (pts.length < 2) return;
+    cancelActiveInteractionWithoutCommit();
+    const [a, b] = pts;
+    pinchState = {
+      startDist: Math.max(12, Math.hypot(b.x - a.x, b.y - a.y)),
+      startZoom: zoom,
+      startMidX: (a.x + b.x) / 2,
+      startMidY: (a.y + b.y) / 2,
+      startScrollLeft: viewport.scrollLeft,
+      startScrollTop: viewport.scrollTop,
+    };
+    autoFitZoom = false;
+  }
+
   viewport.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 && event.pointerType !== "pen" && event.pointerType !== "touch") return;
     if (isClickOnViewportScrollbar(event)) return;
     if (event.target === inlineEditor || event.target?.closest?.("#inline-editor")) return;
     if (inlineEditingId) closeInlineEditor(true);
+
+    if (event.pointerType === "touch") {
+      activeTouchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (activeTouchPointers.size === 2) {
+        event.preventDefault();
+        startPinchFromActiveTouches();
+        return;
+      }
+      if (activeTouchPointers.size > 2) return;
+    }
 
     if (drawSession.active) {
       const pt = pointerToDots(event);
@@ -1663,7 +1773,7 @@
 
     if (event.button !== 0) return;
 
-    const handleKey = event.target?.dataset?.handle;
+    const handleKey = event.target?.dataset?.handle || event.target?.closest?.("[data-handle]")?.dataset?.handle;
     const sel = getSelected();
 
     if (handleKey && sel) {
@@ -1726,12 +1836,25 @@
       interaction = {
         mode: "move",
         pointerId: event.pointerId,
+        pointerType: event.pointerType,
         elId: hit.id,
         beforeDoc: M1Templates.cloneDoc(doc),
         origCx: hit.cx,
         origCy: hit.cy,
         startPt: pt,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
         snapTargets: getSnapTargets(hit.id),
+        moved: false,
+      };
+    } else if (event.pointerType === "touch") {
+      // Allow single-finger pan on empty viewport mat when zoomed in, or tap-to-deselect if stationary
+      panState = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        startScrollLeft: viewport.scrollLeft,
+        startScrollTop: viewport.scrollTop,
         moved: false,
       };
     } else {
@@ -1744,6 +1867,38 @@
   });
 
   viewport.addEventListener("pointermove", (event) => {
+    if (event.pointerType === "touch" && activeTouchPointers.has(event.pointerId)) {
+      activeTouchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pinchState && activeTouchPointers.size >= 2) {
+        event.preventDefault();
+        const [a, b] = Array.from(activeTouchPointers.values());
+        const dist = Math.max(12, Math.hypot(b.x - a.x, b.y - a.y));
+        const midX = (a.x + b.x) / 2;
+        const midY = (a.y + b.y) / 2;
+        const nextZoom = M1Templates.clamp(Number((pinchState.startZoom * (dist / pinchState.startDist)).toFixed(2)), 0.55, 3.6);
+        if (Math.abs(nextZoom - zoom) >= 0.02) {
+          zoom = nextZoom;
+          applyZoom();
+        }
+        viewport.scrollLeft = Math.max(0, pinchState.startScrollLeft - (midX - pinchState.startMidX));
+        viewport.scrollTop = Math.max(0, pinchState.startScrollTop - (midY - pinchState.startMidY));
+        return;
+      }
+      if (panState && panState.pointerId === event.pointerId) {
+        const dx = event.clientX - panState.startX;
+        const dy = event.clientY - panState.startY;
+        if (!panState.moved && Math.hypot(dx, dy) >= 6) {
+          panState.moved = true;
+        }
+        if (panState.moved) {
+          event.preventDefault();
+          viewport.scrollLeft = Math.max(0, panState.startScrollLeft - dx);
+          viewport.scrollTop = Math.max(0, panState.startScrollTop - dy);
+        }
+        return;
+      }
+    }
+
     const pt = pointerToDots(event);
 
     if (drawSession.active) {
@@ -1917,14 +2072,37 @@
     }
   });
 
-  function endInteraction() {
+  function endInteraction(event) {
+    if (event?.pointerType === "touch") {
+      activeTouchPointers.delete(event.pointerId);
+      if (pinchState) {
+        if (activeTouchPointers.size < 2) {
+          pinchState = null;
+        }
+        return;
+      }
+      if (panState && panState.pointerId === event.pointerId) {
+        const wasTap = !panState.moved;
+        panState = null;
+        if (wasTap && event.type === "pointerup") {
+          selectedId = null;
+          syncInspector();
+          syncLayersList();
+          syncCellInputsSelection();
+          renderOverlayAndHandles();
+        }
+        return;
+      }
+    }
+
     if (drawSession.active && drawSession.activeStroke) {
       finishActiveDrawStroke();
       return;
     }
     if (!interaction) return;
-    const didChange = interaction.moved || interaction.changed;
-    const beforeDoc = interaction.beforeDoc;
+    const finished = interaction;
+    const didChange = finished.moved || finished.changed;
+    const beforeDoc = finished.beforeDoc;
     interaction = null;
     snapGuides = [];
     hideHud();
@@ -1933,6 +2111,29 @@
       M1Templates.saveLastDoc(doc);
       syncInspector();
       syncLayersList();
+    } else if (
+      event?.type === "pointerup" &&
+      finished.mode === "move" &&
+      finished.pointerType === "touch"
+    ) {
+      // Touch double-tap detection (since preventDefault suppresses native dblclick on Android Chrome)
+      const now = performance.now();
+      const nearPrev = Math.hypot(event.clientX - lastTouchTap.x, event.clientY - lastTouchTap.y) < 28;
+      if (lastTouchTap.elId === finished.elId && now - lastTouchTap.time <= 360 && nearPrev) {
+        lastTouchTap = { time: 0, elId: null, x: 0, y: 0 };
+        const hit = doc.elements.find((e) => e.id === finished.elId);
+        if (hit?.type === "text") {
+          if (isMobileLayout()) {
+            openMobileTextEditor();
+          } else {
+            openInlineEditor(hit);
+          }
+        } else if (hit?.type === "image") {
+          triggerImagePick(hit.id);
+        }
+      } else {
+        lastTouchTap = { time: now, elId: finished.elId, x: event.clientX, y: event.clientY };
+      }
     }
     renderOverlayAndHandles();
   }
@@ -3329,6 +3530,9 @@
   function syncLayersList() {
     const list = $("layers-list");
     $("layer-count").textContent = `${doc.elements.length} 项`;
+    if (mobileDockLayersDot) {
+      mobileDockLayersDot.hidden = !doc.elements.some((el) => isElementOffCanvas(el));
+    }
     list.innerHTML = "";
     if (!doc.elements.length) {
       const note = document.createElement("p");
@@ -3632,8 +3836,10 @@
     };
   }
 
+  let lastCurveTouchTap = { time: 0, idx: -1 };
+
   curveCanvas.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 && event.pointerType !== "touch" && event.pointerType !== "pen") return;
     const sel = getSelected();
     if (!sel || sel.type !== "image") return;
     event.preventDefault();
@@ -3641,7 +3847,22 @@
     const m = curveMetrics();
     const { px, py } = curvePointerPos(event);
     const pts = ensureCurvePoints(sel);
-    let idx = findNearestCurvePoint(pts, px, py, m, 12);
+    const hitTol = event.pointerType === "touch" ? 24 : 12;
+    let idx = findNearestCurvePoint(pts, px, py, m, hitTol);
+
+    // Touch double-tap on an interior curve point deletes it cleanly
+    if (event.pointerType === "touch" && idx > 0 && idx < pts.length - 1) {
+      const now = performance.now();
+      if (lastCurveTouchTap.idx === idx && now - lastCurveTouchTap.time <= 360) {
+        lastCurveTouchTap = { time: 0, idx: -1 };
+        commitChange(() => {
+          sel.curvePoints.splice(idx, 1);
+        });
+        return;
+      }
+      lastCurveTouchTap = { time: now, idx };
+    }
+
     const beforeDoc = M1Templates.cloneDoc(doc);
     let added = false;
 
@@ -3852,6 +4073,8 @@
     updateToolbarButtons();
     syncConcentrationUI(doc.concentration ?? 75);
     syncLibraryReplaceButtons();
+    syncMobileInspectorIndicators();
+    syncMobileSelectionBar();
 
     if (!sel) {
       $("inspector-title").textContent = "画布";
@@ -5018,19 +5241,347 @@
   });
 
   // Left Panel 4-Tab Switch (创作 | 素材 | 分格 | 图层)
+  function activateLeftTab(tab) {
+    document.querySelectorAll(".tab-btn[data-tab]").forEach((b) => {
+      const active = b.dataset.tab === tab;
+      b.classList.toggle("is-active", active);
+      b.setAttribute("aria-selected", String(active));
+    });
+    $("tab-create").hidden = tab !== "create";
+    $("tab-library").hidden = tab !== "library";
+    $("tab-grid").hidden = tab !== "grid";
+    $("tab-layers").hidden = tab !== "layers";
+  }
+
   document.querySelectorAll(".tab-btn[data-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const tab = btn.dataset.tab;
-      document.querySelectorAll(".tab-btn[data-tab]").forEach((b) => {
-        const active = b.dataset.tab === tab;
-        b.classList.toggle("is-active", active);
-        b.setAttribute("aria-selected", String(active));
-      });
-      $("tab-create").hidden = tab !== "create";
-      $("tab-library").hidden = tab !== "library";
-      $("tab-grid").hidden = tab !== "grid";
-      $("tab-layers").hidden = tab !== "layers";
+      activateLeftTab(tab);
+      if (isMobileLayout()) {
+        setMobilePane(tab, appShell?.dataset.mobileSheet === "closed" ? "half" : appShell?.dataset.mobileSheet || "half");
+      }
     });
+  });
+
+  // --- Mobile App Shell (Android Touch Drawer, Dock, Paper Popover & Clipboard Read) ---
+
+  const MOBILE_PANE_TITLES = {
+    create: "创作",
+    library: "素材库",
+    grid: "分格与标签",
+    layers: "图层管理",
+    inspector: "属性",
+  };
+
+  function getMobileSheetState() {
+    return appShell?.dataset.mobileSheet || "half";
+  }
+
+  function getMobilePane() {
+    return appShell?.dataset.mobilePane || "create";
+  }
+
+  function syncMobileSheetHeader() {
+    if (!appShell) return;
+    const pane = getMobilePane();
+    const sheet = getMobileSheetState();
+    if (mobileSheetTitle) {
+      mobileSheetTitle.textContent =
+        pane === "inspector" ? ($("inspector-title")?.textContent || "属性") : (MOBILE_PANE_TITLES[pane] || "创作");
+    }
+    if (mobileExpandBtn) {
+      mobileExpandBtn.textContent = sheet === "full" ? "半屏" : "展开";
+    }
+    document.querySelectorAll("#mobile-dock .dock-btn[data-dock]").forEach((btn) => {
+      const active = btn.dataset.dock === pane && sheet !== "closed";
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+  }
+
+  function setMobileSheetState(nextState) {
+    if (!appShell) return;
+    appShell.dataset.mobileSheet = nextState;
+    syncMobileSheetHeader();
+    syncMobileSelectionBar();
+    requestAnimationFrame(() => {
+      if (autoFitZoom) applyZoom();
+      const sel = getSelected();
+      if (sel && sel.type === "image" && getMobilePane() === "inspector" && nextState !== "closed") {
+        renderCurveWidget(sel);
+      }
+    });
+  }
+
+  function setMobilePane(pane, sheetState = "half") {
+    if (!appShell) return;
+    if (pane !== "inspector") {
+      activateLeftTab(pane);
+    }
+    appShell.dataset.mobilePane = pane;
+    appShell.dataset.mobileSheet = sheetState;
+    syncMobileSheetHeader();
+    syncMobileSelectionBar();
+    requestAnimationFrame(() => {
+      if (autoFitZoom) applyZoom();
+      const sel = getSelected();
+      if (pane === "inspector" && sel && sel.type === "image" && sheetState !== "closed") {
+        renderCurveWidget(sel);
+      }
+    });
+  }
+
+  function openMobileTextEditor() {
+    setMobilePane("inspector", "half");
+    const ta = $("prop-text");
+    if (ta) {
+      setTimeout(() => {
+        ta.focus();
+        ta.select();
+      }, 60);
+    }
+  }
+
+  function syncMobileInspectorIndicators() {
+    const sel = getSelected();
+    if (mobileDockPropLabel) {
+      mobileDockPropLabel.textContent = !sel
+        ? "画布"
+        : sel.type === "text"
+          ? "文字"
+          : sel.type === "image"
+            ? "图片"
+            : sel.type === "shape"
+              ? "图形"
+              : "涂鸦";
+    }
+    if (mobileDockPropDot) {
+      mobileDockPropDot.hidden = !sel;
+    }
+    if (getMobilePane() === "inspector") {
+      syncMobileSheetHeader();
+    }
+  }
+
+  function syncMobileSelectionBar() {
+    if (!mobileSelBar) return;
+    const sel = getSelected();
+    const showBar = Boolean(
+      sel &&
+      !drawSession.active &&
+      !(getMobilePane() === "inspector" && getMobileSheetState() !== "closed")
+    );
+    mobileSelBar.hidden = !showBar;
+    if (!showBar) return;
+
+    const primaryBtn = $("msel-primary");
+    const pasteBtn = $("msel-paste");
+    if (pasteBtn) pasteBtn.hidden = sel.type !== "image";
+
+    if (primaryBtn) {
+      if (sel.type === "text") {
+        primaryBtn.textContent = "改字";
+      } else if (sel.type === "image") {
+        primaryBtn.textContent = "换图";
+      } else if (sel.type === "shape" && ["thoughtBubble", "speechBubble", "cloudBubble"].includes(sel.shape)) {
+        primaryBtn.textContent = "翻转";
+      } else if (sel.type === "doodle") {
+        primaryBtn.textContent = "继续画";
+      } else {
+        primaryBtn.textContent = "居中";
+      }
+    }
+  }
+
+  // Mobile Dock tabs
+  document.querySelectorAll("#mobile-dock .dock-btn[data-dock]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.dock;
+      if (getMobilePane() === target && getMobileSheetState() !== "closed") {
+        setMobileSheetState("closed");
+      } else {
+        setMobilePane(target, "half");
+      }
+    });
+  });
+
+  // Mobile Sheet Handle tap & swipe
+  const sheetBar = $("mobile-sheet-bar");
+  const sheetGrab = $("btn-mobile-sheet-grab");
+  const sheetClose = $("btn-mobile-sheet-close");
+  if (sheetGrab) {
+    sheetGrab.addEventListener("click", () => {
+      const cur = getMobileSheetState();
+      setMobileSheetState(cur === "half" ? "full" : cur === "full" ? "closed" : "half");
+    });
+  }
+  if (mobileExpandBtn) {
+    mobileExpandBtn.addEventListener("click", () => {
+      setMobileSheetState(getMobileSheetState() === "full" ? "half" : "full");
+    });
+  }
+  if (sheetClose) {
+    sheetClose.addEventListener("click", () => setMobileSheetState("closed"));
+  }
+  if (sheetBar) {
+    let sheetDragStartY = null;
+    sheetBar.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".mobile-sheet-btn")) return;
+      sheetDragStartY = e.clientY;
+    });
+    sheetBar.addEventListener("pointerup", (e) => {
+      if (sheetDragStartY === null) return;
+      const dy = e.clientY - sheetDragStartY;
+      sheetDragStartY = null;
+      if (Math.abs(dy) < 22) return;
+      const cur = getMobileSheetState();
+      if (dy < -22) {
+        setMobileSheetState(cur === "closed" ? "half" : "full");
+      } else if (dy > 22) {
+        setMobileSheetState(cur === "full" ? "half" : "closed");
+      }
+    });
+  }
+
+  // Mobile Quick Selection Bar actions
+  $("msel-primary")?.addEventListener("click", () => {
+    const sel = getSelected();
+    if (!sel) return;
+    if (sel.type === "text") {
+      openMobileTextEditor();
+    } else if (sel.type === "image") {
+      triggerImagePick(sel.id);
+    } else if (sel.type === "shape" && ["thoughtBubble", "speechBubble", "cloudBubble"].includes(sel.shape)) {
+      commitChange(() => {
+        sel.flipX = !sel.flipX;
+      });
+    } else if (sel.type === "doodle") {
+      enterDrawMode(sel.id);
+    } else {
+      const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
+      commitChange(() => {
+        sel.cx = Math.round(widthDots / 2);
+        sel.cy = Math.round(heightDots / 2);
+      });
+    }
+  });
+  $("msel-paste")?.addEventListener("click", () => pasteFromClipboard());
+  $("msel-props")?.addEventListener("click", () => setMobilePane("inspector", "half"));
+  $("msel-dup")?.addEventListener("click", () => duplicateSelected());
+  $("msel-del")?.addEventListener("click", () => deleteSelected());
+
+  // Mobile Paper Popover toggle
+  function setMobilePaperOpen(open) {
+    if (!paperBar || !mobilePaperTrigger) return;
+    paperBar.classList.toggle("is-open", open);
+    mobilePaperTrigger.setAttribute("aria-expanded", String(open));
+  }
+  if (mobilePaperTrigger) {
+    mobilePaperTrigger.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setMobilePaperOpen(!paperBar.classList.contains("is-open"));
+    });
+  }
+  document.querySelectorAll("[data-paper]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (isMobileLayout()) setMobilePaperOpen(false);
+    });
+  });
+
+  // Touch-friendly toggle for Compat & Shortcut popovers
+  document.querySelectorAll(".compat-trigger, .shortcut-trigger").forEach((trigger) => {
+    trigger.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const wrap = trigger.parentElement;
+      if (!wrap) return;
+      const next = !wrap.classList.contains("is-open");
+      document.querySelectorAll(".compat-wrap.is-open, .shortcut-wrap.is-open").forEach((w) => w.classList.remove("is-open"));
+      wrap.classList.toggle("is-open", next);
+    });
+  });
+
+  document.addEventListener("click", (e) => {
+    if (paperBar?.classList.contains("is-open") && !paperBar.contains(e.target) && e.target !== mobilePaperTrigger) {
+      setMobilePaperOpen(false);
+    }
+    if (!e.target.closest?.(".compat-wrap, .shortcut-wrap")) {
+      document.querySelectorAll(".compat-wrap.is-open, .shortcut-wrap.is-open").forEach((w) => w.classList.remove("is-open"));
+    }
+  });
+
+  // Explicit Clipboard Read & Paste/Replace (essential for Android touchscreens without Cmd+V)
+  async function pasteFromClipboard() {
+    if (!navigator.clipboard || typeof navigator.clipboard.read !== "function") {
+      report("当前浏览器不支持读取剪贴板，请直接选图", "error");
+      return;
+    }
+    try {
+      const items = await navigator.clipboard.read();
+      let imgBlob = null;
+      let imgMime = "image/png";
+      let plainText = "";
+
+      for (const item of items) {
+        const imgType = item.types.find((t) => t.startsWith("image/"));
+        if (imgType) {
+          imgBlob = await item.getType(imgType);
+          imgMime = imgType;
+          break;
+        }
+        if (!plainText && item.types.includes("text/plain")) {
+          const textBlob = await item.getType("text/plain");
+          plainText = (await textBlob.text()).trim();
+        }
+      }
+
+      if (imgBlob) {
+        if (drawSession.active) exitDrawMode();
+        const ext = imgMime.includes("jpeg") ? "jpg" : imgMime.includes("webp") ? "webp" : "png";
+        const file = new File([imgBlob], `clipboard.${ext}`, { type: imgMime });
+        const sel = getSelected();
+        const wasReplacing = Boolean(sel && sel.type === "image");
+        replacingImageId = wasReplacing ? sel.id : null;
+        await insertImageFile(file);
+        report(wasReplacing ? "已粘贴替换图片" : "已粘贴图片", printer?.gatt.connected ? "connected" : "idle");
+        return;
+      }
+
+      const sel = getSelected();
+      if (plainText && (!sel || sel.type !== "image")) {
+        if (drawSession.active) exitDrawMode();
+        const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
+        const textEl = M1Templates.createTextElement({
+          text: plainText.slice(0, 120),
+          cx: Math.round(widthDots / 2),
+          cy: Math.round(heightDots / 2),
+          w: Math.round(widthDots * 0.72),
+          h: Math.round(heightDots * 0.34),
+          fontSize: 22,
+          autoFit: true,
+        });
+        commitChange(() => {
+          doc.elements.push(textEl);
+          selectedId = textEl.id;
+        });
+        report("已粘贴剪贴板文字");
+        return;
+      }
+
+      report("剪贴板里没有图片", "error");
+    } catch (err) {
+      if (err?.name === "NotAllowedError") {
+        report("请允许浏览器读取剪贴板权限", "error");
+      } else {
+        report("剪贴板读取失败，请点击「图片」从相册选取", "error");
+      }
+    }
+  }
+
+  $("tb-paste-clip")?.addEventListener("click", () => pasteFromClipboard());
+  $("btn-paste-replace-image")?.addEventListener("click", () => pasteFromClipboard());
+
+  $("btn-close-webview-banner")?.addEventListener("click", () => {
+    if (webviewBanner) webviewBanner.hidden = true;
   });
 
   // --- Drag & Drop / Clipboard Paste / Keyboard Shortcuts ---
@@ -5194,16 +5745,29 @@
   });
 
   window.addEventListener("resize", () => {
+    const tag = document.activeElement?.tagName;
+    if (isMobileLayout() && (tag === "INPUT" || tag === "TEXTAREA")) return;
     if (autoFitZoom) applyZoom();
     const sel = getSelected();
     if (sel && sel.type === "image") renderCurveWidget(sel);
   });
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", () => {
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (autoFitZoom) applyZoom();
+    });
+  }
 
   // --- Full Sync ---
 
   function syncPaperInputs() {
     widthSelect.value = String(doc.paper.widthMm);
     heightInput.value = String(doc.paper.heightMm);
+    if (mobilePaperLabel) {
+      mobilePaperLabel.textContent = `${doc.paper.widthMm}×${doc.paper.heightMm}`;
+    }
     document.querySelectorAll("[data-paper]").forEach((btn) => {
       btn.classList.toggle("is-active", btn.dataset.paper === `${doc.paper.widthMm}x${doc.paper.heightMm}`);
     });
@@ -5216,6 +5780,7 @@
     renderTemplatesLists();
     syncLayersList();
     syncInspector();
+    syncMobileSheetHeader();
     renderCanvasOnly();
   }
 
@@ -5227,11 +5792,25 @@
   syncDrawBarUI();
 
   if (!navigator.bluetooth) {
-    if (window.isSecureContext === false) {
+    const ua = navigator.userAgent || "";
+    const isInAppWebView = /MicroMessenger|QQ\/|DingTalk|Lark|Feishu|Weibo|AlipayClient/i.test(ua);
+    if (isInAppWebView && webviewBanner) {
+      webviewBanner.hidden = false;
+      report("请用 Chrome 打开启用蓝牙", "error");
+    } else if (window.isSecureContext === false) {
       report("蓝牙需 HTTPS 或本机 Chrome", "error");
     } else {
       report("当前浏览器不支持蓝牙", "error");
     }
   }
+
+  // Register lightweight PWA Service Worker on HTTP/HTTPS
+  if (
+    "serviceWorker" in navigator &&
+    (window.location.protocol === "https:" || window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
+  ) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+
   syncAllUI();
 })();
