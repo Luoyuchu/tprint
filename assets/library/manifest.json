@@ -2,7 +2,9 @@
   "version": 1,
   "categories": [
     { "id": "all", "label": "全部" },
-    { "id": "mutsumi", "label": "好模型" }
+    { "id": "mutsumi", "label": "好模型" },
+    { "id": "ai-chibi", "label": "AI 贴纸" },
+    { "id": "meme", "label": "表情包" }
   ],
   "items": [
     {
@@ -44,6 +46,60 @@
       "height": 560,
       "defaultMode": "lineartAtkinson",
       "meme": { "bubble": "thoughtBubble", "text": "我是好模型" }
+    },
+    {
+      "id": "chibi-gpt",
+      "name": "GPT 龙角",
+      "category": "ai-chibi",
+      "file": "assets/library/chibi-gpt.webp",
+      "width": 560,
+      "height": 560,
+      "defaultMode": "lineartAtkinson"
+    },
+    {
+      "id": "chibi-claude",
+      "name": "Claude 抱书",
+      "category": "ai-chibi",
+      "file": "assets/library/chibi-claude.webp",
+      "width": 560,
+      "height": 560,
+      "defaultMode": "lineartAtkinson"
+    },
+    {
+      "id": "chibi-grok",
+      "name": "Grok 双马尾",
+      "category": "ai-chibi",
+      "file": "assets/library/chibi-grok.webp",
+      "width": 560,
+      "height": 559,
+      "defaultMode": "lineartAtkinson"
+    },
+    {
+      "id": "chibi-gemini-jiqi",
+      "name": "Gemini 极其",
+      "category": "ai-chibi",
+      "file": "assets/library/chibi-gemini-jiqi.webp",
+      "width": 560,
+      "height": 560,
+      "defaultMode": "lineartAtkinson"
+    },
+    {
+      "id": "clawd-crab",
+      "name": "Claw'd",
+      "category": "ai-chibi",
+      "file": "assets/library/clawd-crab.webp",
+      "width": 512,
+      "height": 352,
+      "defaultMode": "atkinson"
+    },
+    {
+      "id": "meme-shrug",
+      "name": "Q版摊手",
+      "category": "meme",
+      "file": "assets/library/meme-shrug.webp",
+      "width": 560,
+      "height": 440,
+      "defaultMode": "atkinson"
     }
   ]
 }
