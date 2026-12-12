@@ -646,11 +646,21 @@ const M1Renderer = (() => {
     if (maskCanvas.height !== h) maskCanvas.height = h;
   }
 
+  const ALPHA_CUTOFF = 96;
+  const BUBBLE_SHAPES = new Set(["thoughtBubble", "speechBubble", "cloudBubble"]);
+
+  function isReadyDrawable(img) {
+    if (!img) return false;
+    if (img.complete && img.naturalWidth > 0) return true;
+    if (typeof img.getContext === "function" && img.width > 0 && img.height > 0) return true;
+    return false;
+  }
+
   function loadImageFromDataUrl(dataUrl, onLoad) {
     if (!dataUrl) return null;
     const cached = imageCache.get(dataUrl);
     if (cached) {
-      if (cached.complete && cached.naturalWidth > 0) return cached;
+      if (isReadyDrawable(cached)) return cached;
       if (typeof onLoad === "function") {
         const prev = cached.onload;
         cached.onload = () => {
@@ -666,7 +676,7 @@ const M1Renderer = (() => {
     };
     img.src = dataUrl;
     imageCache.set(dataUrl, img);
-    return img.complete && img.naturalWidth > 0 ? img : null;
+    return isReadyDrawable(img) ? img : null;
   }
 
   function registerImage(dataUrl, img) {
@@ -1358,13 +1368,204 @@ const M1Renderer = (() => {
     }
   }
 
+  function drawBubbleShape(ctx, el, sw, mode) {
+    const hw = el.w / 2;
+    const hh = el.h / 2;
+    const half = sw / 2;
+    const uw = Math.max(8, el.w - sw);
+    const uh = Math.max(8, el.h - sw);
+    const paint = () => {
+      if (mode === "fill") ctx.fill();
+      else ctx.stroke();
+    };
+
+    if (el.shape === "thoughtBubble") {
+      // Bold clean oval in upper ~74% + 2 neat trailing thought circles descending toward bottom-right
+      const bodyH = uh * 0.74;
+      const rx = Math.max(4, uw * 0.495);
+      const ry = Math.max(4, bodyH / 2);
+      const bodyCy = -hh + half + ry;
+
+      ctx.beginPath();
+      ctx.ellipse(0, bodyCy, rx, ry, 0, 0, Math.PI * 2);
+      paint();
+
+      const r1 = clampNum(Math.min(uw * 0.068, uh * 0.088), 2.6, 14);
+      const r1x = r1 * 1.12;
+      const r1y = r1 * 0.92;
+      const c1x = Math.min(hw - half - r1x, rx * 0.56);
+      const u1 = clampNum(c1x / rx, -0.98, 0.98);
+      const ovalEdgeY = bodyCy + ry * Math.sqrt(Math.max(0, 1 - u1 * u1));
+
+      const r2 = Math.max(2, r1 * 0.62);
+      const r2x = r2 * 1.08;
+      const r2y = r2 * 0.95;
+      const c2x = Math.min(hw - half - r2x, rx * 0.79);
+      const maxC2y = hh - half - r2y;
+      const gap1 = Math.max(2, Math.min(5.5, uh * 0.045));
+      const c1y = Math.min(ovalEdgeY + r1y + gap1, maxC2y - r1y - r2y - Math.max(1.5, sw * 0.5));
+      const c2y = Math.min(maxC2y, c1y + r1y + r2y + Math.max(3.5, Math.min(uw, uh) * 0.075));
+
+      ctx.beginPath();
+      ctx.ellipse(c1x, c1y, r1x, r1y, 0, 0, Math.PI * 2);
+      paint();
+
+      ctx.beginPath();
+      ctx.ellipse(c2x, c2y, r2x, r2y, 0, 0, Math.PI * 2);
+      paint();
+      return;
+    }
+
+    if (el.shape === "speechBubble") {
+      // Crisp rounded rectangle in upper ~78% + unified curved triangular tail pointing down-right
+      const left = -hw + half;
+      const right = hw - half;
+      const top = -hh + half;
+      const bh = uh * 0.78;
+      const bot = top + bh;
+      const maxR = Math.min(uw, bh) * 0.44;
+      const rawR =
+        Number.isFinite(Number(el.borderRadius)) && Number(el.borderRadius) > 0
+          ? Number(el.borderRadius)
+          : Math.min(uw, bh) * 0.22;
+      const r = clampNum(Math.max(rawR, Math.min(uw, bh) * 0.18), 3, maxR);
+
+      const minRoot = left + r + 1;
+      const maxRoot = right - r - 1;
+      const avail = Math.max(4, maxRoot - minRoot);
+      const tailBaseW = clampNum(uw * 0.18, Math.min(8, avail * 0.5), avail * 0.48);
+      const tailRootRight = clampNum(left + uw * 0.73, minRoot + tailBaseW, maxRoot);
+      const tailRootLeft = Math.max(minRoot, tailRootRight - tailBaseW);
+      const tipX = Math.min(right - 1.5, tailRootRight + Math.max(5, uw * 0.12));
+      const tipY = hh - half;
+      const tailH = Math.max(4, tipY - bot);
+
+      ctx.beginPath();
+      ctx.moveTo(left + r, top);
+      ctx.lineTo(right - r, top);
+      ctx.quadraticCurveTo(right, top, right, top + r);
+      ctx.lineTo(right, bot - r);
+      ctx.quadraticCurveTo(right, bot, right - r, bot);
+      ctx.lineTo(tailRootRight, bot);
+      ctx.quadraticCurveTo(
+        tailRootRight + (tipX - tailRootRight) * 0.18,
+        bot + tailH * 0.64,
+        tipX,
+        tipY
+      );
+      ctx.quadraticCurveTo(
+        tailRootLeft + (tipX - tailRootLeft) * 0.46,
+        bot + tailH * 0.74,
+        tailRootLeft,
+        bot
+      );
+      ctx.lineTo(left + r, bot);
+      ctx.quadraticCurveTo(left, bot, left, bot - r);
+      ctx.lineTo(left, top + r);
+      ctx.quadraticCurveTo(left, top, left + r, top);
+      ctx.closePath();
+      paint();
+      return;
+    }
+
+    if (el.shape === "cloudBubble") {
+      // Cute multi-puff scalloped cloud in upper ~74% + 2 small trailing circles toward bottom-right
+      const bodyH = uh * 0.74;
+      const rxOuter = Math.max(5, uw * 0.495);
+      const ryOuter = Math.max(5, bodyH * 0.495);
+      const bodyCy = -hh + half + ryOuter;
+      const lobes = uw > bodyH * 1.75 ? 12 : 10;
+      const puffH = Math.min(rxOuter, ryOuter) * 0.24;
+      const ryBase = Math.max(3, ryOuter - puffH);
+      const sideChord = 2 * ryBase * Math.sin(Math.PI / lobes);
+      const sidePeak = 0.75 * Math.min(sideChord * 0.52, puffH / 0.75);
+      const rxBase = Math.max(3, rxOuter - sidePeak);
+      const baseAngle = -Math.PI / 2 - Math.PI / lobes;
+
+      const pts = [];
+      for (let k = 0; k < lobes; k++) {
+        const a = baseAngle + (Math.PI * 2 * k) / lobes;
+        pts.push({
+          x: rxBase * Math.cos(a),
+          y: bodyCy + ryBase * Math.sin(a),
+        });
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let k = 0; k < lobes; k++) {
+        const p0 = pts[k];
+        const p1 = pts[(k + 1) % lobes];
+        const dx = p1.x - p0.x;
+        const dy = p1.y - p0.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = dy / len;
+        const ny = -dx / len;
+        const bulge = Math.min(len * 0.52, puffH / 0.75);
+        const c1x = p0.x + dx * 0.1 + nx * bulge;
+        const c1y = p0.y + dy * 0.1 + ny * bulge;
+        const c2x = p1.x - dx * 0.1 + nx * bulge;
+        const c2y = p1.y - dy * 0.1 + ny * bulge;
+        ctx.bezierCurveTo(c1x, c1y, c2x, c2y, p1.x, p1.y);
+      }
+      ctx.closePath();
+      paint();
+
+      const r1 = clampNum(Math.min(uw * 0.062, uh * 0.082), 2.5, 13);
+      const c1x = Math.min(hw - half - r1, rxOuter * 0.56);
+      const u1 = clampNum(c1x / rxOuter, -0.98, 0.98);
+      const edgeY = bodyCy + ryOuter * Math.sqrt(Math.max(0, 1 - u1 * u1));
+      const r2 = Math.max(2, r1 * 0.6);
+      const c2x = Math.min(hw - half - r2, rxOuter * 0.79);
+      const maxC2y = hh - half - r2;
+      const gap1 = Math.max(2, Math.min(5, uh * 0.042));
+      const c1y = Math.min(edgeY + r1 + gap1, maxC2y - r1 - r2 - Math.max(1.5, sw * 0.5));
+      const c2y = Math.min(maxC2y, c1y + r1 + r2 + Math.max(3.5, Math.min(uw, uh) * 0.075));
+
+      ctx.beginPath();
+      ctx.arc(c1x, c1y, r1, 0, Math.PI * 2);
+      paint();
+
+      ctx.beginPath();
+      ctx.arc(c2x, c2y, r2, 0, Math.PI * 2);
+      paint();
+    }
+  }
+
   function renderShapeToBuffer(monoBits, widthDots, heightDots, el, threshold, previewCtx) {
-    const region = clampedBounds(el, widthDots, heightDots, 12);
+    const sw = Math.max(1, el.strokeWidth || 2);
+    const pad = Math.max(12, Math.ceil(sw + 4));
+    const region = clampedBounds(el, widthDots, heightDots, pad);
     if (region.bw <= 0 || region.bh <= 0) return;
+
+    if (BUBBLE_SHAPES.has(el.shape)) {
+      // Pass 1: Clear/paint interior to opaque white so underlying art/characters stay cleanly masked
+      maskCtx.clearRect(region.x0, region.y0, region.bw, region.bh);
+      maskCtx.save();
+      applyElementTransform(maskCtx, el);
+      if (el.flipX) maskCtx.scale(-1, 1);
+      maskCtx.fillStyle = "#000000";
+      drawBubbleShape(maskCtx, el, sw, "fill");
+      maskCtx.restore();
+      compositeMaskWithTone(monoBits, widthDots, heightDots, region, threshold, "white", previewCtx);
+
+      // Pass 2: Stroke crisp black/toned bubble outline on top
+      maskCtx.clearRect(region.x0, region.y0, region.bw, region.bh);
+      maskCtx.save();
+      applyElementTransform(maskCtx, el);
+      if (el.flipX) maskCtx.scale(-1, 1);
+      maskCtx.strokeStyle = "#000000";
+      maskCtx.lineWidth = sw;
+      maskCtx.lineJoin = "round";
+      maskCtx.lineCap = "round";
+      drawBubbleShape(maskCtx, el, sw, "stroke");
+      maskCtx.restore();
+      compositeMaskWithTone(monoBits, widthDots, heightDots, region, threshold, el.tone || "black", previewCtx);
+      return;
+    }
 
     const hw = el.w / 2;
     const hh = el.h / 2;
-    const sw = Math.max(1, el.strokeWidth || 2);
 
     maskCtx.clearRect(region.x0, region.y0, region.bw, region.bh);
     maskCtx.save();
@@ -1552,7 +1753,7 @@ const M1Renderer = (() => {
     flushBatch();
   }
 
-  function processImageToCanvas(img, tw, th, opts) {
+  function processImageToCanvas(img, tw, th, opts = {}) {
     const mode = opts.mode || "lineartAtkinson";
     const threshold = opts.threshold ?? 170;
     const contrastVal = Number(opts.contrast) || 0;
@@ -1560,18 +1761,36 @@ const M1Renderer = (() => {
     const sharpenOn = opts.sharpen !== false;
     const edgeMode = opts.edgeMode || "none";
     const edgeStrength = Number(opts.edgeStrength) || 0;
+    const frame = opts.frame || "none";
+    const preserveAlpha = opts.preserveAlpha !== undefined ? Boolean(opts.preserveAlpha) : frame === "none";
 
     const off = document.createElement("canvas");
     off.width = tw;
     off.height = th;
     const octx = off.getContext("2d", { willReadFrequently: true });
-    octx.fillStyle = "#ffffff";
-    octx.fillRect(0, 0, tw, th);
+    if (!preserveAlpha) {
+      octx.fillStyle = "#ffffff";
+      octx.fillRect(0, 0, tw, th);
+    } else {
+      octx.clearRect(0, 0, tw, th);
+    }
     octx.drawImage(img, 0, 0, tw, th);
 
     const imgData = octx.getImageData(0, 0, tw, th);
     const data = imgData.data;
     const n = tw * th;
+
+    let srcAlpha = null;
+    let hasTransparency = false;
+    if (preserveAlpha) {
+      srcAlpha = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        const a = data[i * 4 + 3];
+        srcAlpha[i] = a;
+        if (a < ALPHA_CUTOFF) hasTransparency = true;
+      }
+    }
+
     const lumRaw = new Float32Array(n);
     const contrastFactor = (259 * (contrastVal + 255)) / (255 * (259 - contrastVal));
     const shift = 170 - threshold;
@@ -1581,7 +1800,13 @@ const M1Renderer = (() => {
 
     for (let i = 0; i < n; i++) {
       const idx = i * 4;
-      const alpha = data[idx + 3] / 255;
+      const aByte = srcAlpha ? srcAlpha[i] : data[idx + 3];
+      if (hasTransparency && aByte < ALPHA_CUTOFF) {
+        // Keep transparent exterior neutral paper-white during blur/DoG/edge passes
+        lumRaw[i] = 255;
+        continue;
+      }
+      const alpha = aByte / 255;
       let gray = data[idx] * 0.299 + data[idx + 1] * 0.587 + data[idx + 2] * 0.114;
       gray = gray * alpha + 255 * (1 - alpha);
       if (contrastVal !== 0) {
@@ -1612,18 +1837,20 @@ const M1Renderer = (() => {
         const row = y * tw;
         for (let x = 0; x < tw; x++) {
           const pos = row + x;
+          if (hasTransparency && srcAlpha[pos] < ALPHA_CUTOFF) continue;
           const oldVal = buf[pos];
           const newVal = oldVal < 128 ? 0 : 255;
           if (newVal === 0) bits[pos] = 1;
           const err = (oldVal - newVal) / 8;
-          if (x + 1 < tw) buf[pos + 1] += err;
-          if (x + 2 < tw) buf[pos + 2] += err;
+          if (err === 0) continue;
+          if (x + 1 < tw && (!hasTransparency || srcAlpha[pos + 1] >= ALPHA_CUTOFF)) buf[pos + 1] += err;
+          if (x + 2 < tw && (!hasTransparency || srcAlpha[pos + 2] >= ALPHA_CUTOFF)) buf[pos + 2] += err;
           if (y + 1 < th) {
-            if (x > 0) buf[pos + tw - 1] += err;
-            buf[pos + tw] += err;
-            if (x + 1 < tw) buf[pos + tw + 1] += err;
+            if (x > 0 && (!hasTransparency || srcAlpha[pos + tw - 1] >= ALPHA_CUTOFF)) buf[pos + tw - 1] += err;
+            if (!hasTransparency || srcAlpha[pos + tw] >= ALPHA_CUTOFF) buf[pos + tw] += err;
+            if (x + 1 < tw && (!hasTransparency || srcAlpha[pos + tw + 1] >= ALPHA_CUTOFF)) buf[pos + tw + 1] += err;
           }
-          if (y + 2 < th) buf[pos + tw * 2] += err;
+          if (y + 2 < th && (!hasTransparency || srcAlpha[pos + tw * 2] >= ALPHA_CUTOFF)) buf[pos + tw * 2] += err;
         }
       }
     };
@@ -1667,28 +1894,30 @@ const M1Renderer = (() => {
         const row = y * tw;
         for (let x = xStart; x !== xEnd; x += d) {
           const pos = row + x;
+          if (hasTransparency && srcAlpha[pos] < ALPHA_CUTOFF) continue;
           const oldVal = buf[pos];
           const newVal = oldVal < 128 ? 0 : 255;
           if (newVal === 0) bits[pos] = 1;
           const err = (oldVal - newVal) / 42;
+          if (err === 0) continue;
           const x1 = x + d, x2 = x + 2 * d, xm1 = x - d, xm2 = x - 2 * d;
-          if (x1 >= 0 && x1 < tw) buf[row + x1] += err * 8;
-          if (x2 >= 0 && x2 < tw) buf[row + x2] += err * 4;
+          if (x1 >= 0 && x1 < tw && (!hasTransparency || srcAlpha[row + x1] >= ALPHA_CUTOFF)) buf[row + x1] += err * 8;
+          if (x2 >= 0 && x2 < tw && (!hasTransparency || srcAlpha[row + x2] >= ALPHA_CUTOFF)) buf[row + x2] += err * 4;
           if (y + 1 < th) {
             const r1 = row + tw;
-            if (xm2 >= 0 && xm2 < tw) buf[r1 + xm2] += err * 2;
-            if (xm1 >= 0 && xm1 < tw) buf[r1 + xm1] += err * 4;
-            buf[r1 + x] += err * 8;
-            if (x1 >= 0 && x1 < tw) buf[r1 + x1] += err * 4;
-            if (x2 >= 0 && x2 < tw) buf[r1 + x2] += err * 2;
+            if (xm2 >= 0 && xm2 < tw && (!hasTransparency || srcAlpha[r1 + xm2] >= ALPHA_CUTOFF)) buf[r1 + xm2] += err * 2;
+            if (xm1 >= 0 && xm1 < tw && (!hasTransparency || srcAlpha[r1 + xm1] >= ALPHA_CUTOFF)) buf[r1 + xm1] += err * 4;
+            if (!hasTransparency || srcAlpha[r1 + x] >= ALPHA_CUTOFF) buf[r1 + x] += err * 8;
+            if (x1 >= 0 && x1 < tw && (!hasTransparency || srcAlpha[r1 + x1] >= ALPHA_CUTOFF)) buf[r1 + x1] += err * 4;
+            if (x2 >= 0 && x2 < tw && (!hasTransparency || srcAlpha[r1 + x2] >= ALPHA_CUTOFF)) buf[r1 + x2] += err * 2;
           }
           if (y + 2 < th) {
             const r2 = row + tw * 2;
-            if (xm2 >= 0 && xm2 < tw) buf[r2 + xm2] += err * 1;
-            if (xm1 >= 0 && xm1 < tw) buf[r2 + xm1] += err * 2;
-            buf[r2 + x] += err * 4;
-            if (x1 >= 0 && x1 < tw) buf[r2 + x1] += err * 2;
-            if (x2 >= 0 && x2 < tw) buf[r2 + x2] += err * 1;
+            if (xm2 >= 0 && xm2 < tw && (!hasTransparency || srcAlpha[r2 + xm2] >= ALPHA_CUTOFF)) buf[r2 + xm2] += err * 1;
+            if (xm1 >= 0 && xm1 < tw && (!hasTransparency || srcAlpha[r2 + xm1] >= ALPHA_CUTOFF)) buf[r2 + xm1] += err * 2;
+            if (!hasTransparency || srcAlpha[r2 + x] >= ALPHA_CUTOFF) buf[r2 + x] += err * 4;
+            if (x1 >= 0 && x1 < tw && (!hasTransparency || srcAlpha[r2 + x1] >= ALPHA_CUTOFF)) buf[r2 + x1] += err * 2;
+            if (x2 >= 0 && x2 < tw && (!hasTransparency || srcAlpha[r2 + x2] >= ALPHA_CUTOFF)) buf[r2 + x2] += err * 1;
           }
         }
       }
@@ -1703,17 +1932,19 @@ const M1Renderer = (() => {
         const row = y * tw;
         for (let x = xStart; x !== xEnd; x += dir) {
           const pos = row + x;
+          if (hasTransparency && srcAlpha[pos] < ALPHA_CUTOFF) continue;
           const oldVal = buf[pos];
           const newVal = oldVal < 128 ? 0 : 255;
           if (newVal === 0) bits[pos] = 1;
           const err = oldVal - newVal;
+          if (err === 0) continue;
           const nx = x + dir;
-          if (nx >= 0 && nx < tw) buf[pos + dir] += err * (7 / 16);
+          if (nx >= 0 && nx < tw && (!hasTransparency || srcAlpha[pos + dir] >= ALPHA_CUTOFF)) buf[pos + dir] += err * (7 / 16);
           if (y + 1 < th) {
             const px = x - dir;
-            if (px >= 0 && px < tw) buf[pos + tw - dir] += err * (3 / 16);
-            buf[pos + tw] += err * (5 / 16);
-            if (nx >= 0 && nx < tw) buf[pos + tw + dir] += err * (1 / 16);
+            if (px >= 0 && px < tw && (!hasTransparency || srcAlpha[pos + tw - dir] >= ALPHA_CUTOFF)) buf[pos + tw - dir] += err * (3 / 16);
+            if (!hasTransparency || srcAlpha[pos + tw] >= ALPHA_CUTOFF) buf[pos + tw] += err * (5 / 16);
+            if (nx >= 0 && nx < tw && (!hasTransparency || srcAlpha[pos + tw + dir] >= ALPHA_CUTOFF)) buf[pos + tw + dir] += err * (1 / 16);
           }
         }
       }
@@ -1871,16 +2102,89 @@ const M1Renderer = (() => {
 
     let blackCount = 0;
     for (let i = 0; i < n; i++) {
+      const idx = i * 4;
+      if (hasTransparency && srcAlpha[i] < ALPHA_CUTOFF) {
+        data[idx] = 255;
+        data[idx + 1] = 255;
+        data[idx + 2] = 255;
+        data[idx + 3] = 0;
+        continue;
+      }
       const b = bits[i];
       if (b) blackCount++;
       const v = b ? 0 : 255;
-      const idx = i * 4;
       data[idx] = data[idx + 1] = data[idx + 2] = v;
       data[idx + 3] = 255;
     }
 
     octx.putImageData(imgData, 0, 0);
     return { canvas: off, inkRatio: blackCount / n };
+  }
+
+  /**
+   * Render a standalone emoji glyph at high resolution on a transparent canvas,
+   * tightly crop to its non-transparent alpha bounds with ~6% margin, and return
+   * { dataUrl, width, height } ready for createImageElement().
+   */
+  function rasterizeEmojiToImage(emoji, size = 256) {
+    const glyph = typeof emoji === "string" ? emoji.trim() : "";
+    if (!glyph) return null;
+    const canvasSize = clampNum(Math.round(Number(size) || 256), 32, 1024);
+
+    const src = document.createElement("canvas");
+    src.width = canvasSize;
+    src.height = canvasSize;
+    const sctx = src.getContext("2d", { willReadFrequently: true });
+    sctx.clearRect(0, 0, canvasSize, canvasSize);
+
+    const fontPx = Math.round(canvasSize * 0.72);
+    sctx.font = `${fontPx}px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`;
+    sctx.textAlign = "center";
+    sctx.textBaseline = "middle";
+    sctx.fillStyle = "#000000";
+    sctx.fillText(glyph, canvasSize / 2, canvasSize / 2 + Math.round(fontPx * 0.04));
+
+    const imgData = sctx.getImageData(0, 0, canvasSize, canvasSize);
+    const d = imgData.data;
+    let minX = canvasSize;
+    let minY = canvasSize;
+    let maxX = -1;
+    let maxY = -1;
+
+    for (let y = 0; y < canvasSize; y++) {
+      const row = y * canvasSize;
+      for (let x = 0; x < canvasSize; x++) {
+        if (d[(row + x) * 4 + 3] > 8) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    if (maxX < minX || maxY < minY) {
+      const fallbackUrl = src.toDataURL("image/png");
+      registerImage(fallbackUrl, src);
+      return { dataUrl: fallbackUrl, width: canvasSize, height: canvasSize };
+    }
+
+    const cropW = maxX - minX + 1;
+    const cropH = maxY - minY + 1;
+    const margin = Math.max(2, Math.round(Math.max(cropW, cropH) * 0.06));
+    const outW = cropW + margin * 2;
+    const outH = cropH + margin * 2;
+
+    const out = document.createElement("canvas");
+    out.width = outW;
+    out.height = outH;
+    const octx = out.getContext("2d");
+    octx.clearRect(0, 0, outW, outH);
+    octx.drawImage(src, minX, minY, cropW, cropH, margin, margin, cropW, cropH);
+
+    const dataUrl = out.toDataURL("image/png");
+    registerImage(dataUrl, out);
+    return { dataUrl, width: outW, height: outH };
   }
 
   // --- Artistic Photo Frames Engine ---
@@ -2333,7 +2637,9 @@ const M1Renderer = (() => {
     const sharpenOn = el.sharpen !== false;
     const curveSig = serializeCurvePoints(el.curvePoints);
     const edgeSig = `${el.edgeMode || "none"}:${Math.round(Number(el.edgeStrength) || 0)}`;
-    const key = `${el.id}|${el.dataUrl.length}|${tw}x${th}|${el.mode}|${el.threshold}|${el.contrast}|${el.invert}|${sharpenOn}|${curveSig}|${edgeSig}`;
+    const preserveAlpha = !el.frame || el.frame === "none";
+    const urlSig = el.dataUrl ? `${el.dataUrl.length}:${el.dataUrl.slice(-16)}` : "0";
+    const key = `${el.id}|${urlSig}|${tw}x${th}|${el.mode}|${el.threshold}|${el.contrast}|${el.invert}|${sharpenOn}|${curveSig}|${edgeSig}|a${preserveAlpha ? 1 : 0}`;
     const existing = processedImageCache.get(key);
     if (existing) return existing;
 
@@ -2341,7 +2647,7 @@ const M1Renderer = (() => {
       processedImageCache.clear();
     }
 
-    const res = processImageToCanvas(img, tw, th, el);
+    const res = processImageToCanvas(img, tw, th, { ...el, preserveAlpha });
     processedImageCache.set(key, res.canvas);
     return res.canvas;
   }
@@ -2355,7 +2661,7 @@ const M1Renderer = (() => {
     const flipY = Boolean(opts.flipY);
 
     if (frame === "none" && !flipX && !flipY) {
-      return processImageToCanvas(img, tw, th, opts);
+      return processImageToCanvas(img, tw, th, { ...opts, preserveAlpha: true });
     }
 
     const pad = frame === "none" ? 0 : frame === "tape" ? 10 : frame === "macWindow" ? 4 : 2;
@@ -2364,7 +2670,7 @@ const M1Renderer = (() => {
     const layout = computeFrameLayout(frame, innerW, innerH);
     const pw = Math.max(4, Math.round(layout.photoRect.w));
     const ph = Math.max(4, Math.round(layout.photoRect.h));
-    const processed = processImageToCanvas(img, pw, ph, opts);
+    const processed = processImageToCanvas(img, pw, ph, { ...opts, preserveAlpha: frame === "none" });
 
     const out = document.createElement("canvas");
     out.width = tw;
@@ -2910,6 +3216,8 @@ const M1Renderer = (() => {
     renderShareablePaperCanvas,
     sampleToneBit,
     registerImage,
+    processImageToCanvas,
+    rasterizeEmojiToImage,
     renderImageModePreview,
     renderAlgorithmPreview: renderImageModePreview,
     localToWorld,

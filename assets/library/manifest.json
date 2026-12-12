@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "categories": [
+    { "id": "all", "label": "全部" },
+    { "id": "mutsumi", "label": "好模型" }
+  ],
+  "items": [
+    {
+      "id": "mutsumi-gemini",
+      "name": "Gemini",
+      "category": "mutsumi",
+      "file": "assets/library/mutsumi-gemini.webp",
+      "width": 502,
+      "height": 560,
+      "defaultMode": "lineartAtkinson",
+      "meme": { "bubble": "thoughtBubble", "text": "我是好模型" }
+    },
+    {
+      "id": "mutsumi-claude",
+      "name": "Claude",
+      "category": "mutsumi",
+      "file": "assets/library/mutsumi-claude.webp",
+      "width": 502,
+      "height": 560,
+      "defaultMode": "lineartAtkinson",
+      "meme": { "bubble": "thoughtBubble", "text": "我是好模型" }
+    },
+    {
+      "id": "mutsumi-gpt",
+      "name": "GPT",
+      "category": "mutsumi",
+      "file": "assets/library/mutsumi-gpt.webp",
+      "width": 489,
+      "height": 560,
+      "defaultMode": "lineartAtkinson",
+      "meme": { "bubble": "thoughtBubble", "text": "我是好模型" }
+    },
+    {
+      "id": "mutsumi-deepseek",
+      "name": "DeepSeek",
+      "category": "mutsumi",
+      "file": "assets/library/mutsumi-deepseek.webp",
+      "width": 533,
+      "height": 560,
+      "defaultMode": "lineartAtkinson",
+      "meme": { "bubble": "thoughtBubble", "text": "我是好模型" }
+    }
+  ]
+}

@@ -11,6 +11,7 @@
   <script src="protocol.js" defer></script>
   <script src="templates.js" defer></script>
   <script src="renderer.js" defer></script>
+  <script src="library.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -87,10 +88,11 @@
 
     <!-- 3-Pane Workspace -->
     <div class="studio">
-      <!-- Left Sidebar: Creative-First 3-Tab Studio -->
+      <!-- Left Sidebar: Creative-First 4-Tab Studio -->
       <aside class="panel panel-left" aria-label="创作与素材面板">
-        <div class="segmented-tabs segmented-tabs-3" role="tablist">
+        <div class="segmented-tabs segmented-tabs-4" role="tablist">
           <button type="button" class="tab-btn is-active" data-tab="create" role="tab" aria-selected="true">创作</button>
+          <button type="button" class="tab-btn" data-tab="library" role="tab" aria-selected="false">素材</button>
           <button type="button" class="tab-btn" data-tab="grid" role="tab" aria-selected="false">分格</button>
           <button type="button" class="tab-btn" data-tab="layers" role="tab" aria-selected="false">图层</button>
         </div>
@@ -185,7 +187,49 @@
           </section>
         </div>
 
-        <!-- Tab 2: Cut-Grid & Organizer Labels -->
+        <!-- Tab 2: Online WebP Asset Library & Vector Bubbles -->
+        <div class="panel-body" id="tab-library" hidden>
+          <section class="card-section">
+            <div class="section-head">
+              <h2>在线素材</h2>
+              <span id="lib-count" class="mini-hint">0 项</span>
+            </div>
+            <div id="lib-filters" class="lib-filters" role="tablist" aria-label="素材分类"></div>
+            <div id="lib-grid" class="lib-grid"></div>
+          </section>
+
+          <section class="card-section">
+            <div class="section-head">
+              <h2>气泡框</h2>
+            </div>
+            <div id="bubble-grid" class="bubble-grid" role="group" aria-label="快速添加气泡框">
+              <button type="button" class="bubble-tile" data-add-bubble="thoughtBubble" title="添加思考气泡">
+                <svg class="bubble-icon" viewBox="0 0 36 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <ellipse cx="16" cy="11.5" rx="12" ry="8"></ellipse>
+                  <circle cx="25.5" cy="21" r="2.2"></circle>
+                  <circle cx="30" cy="24.5" r="1.4"></circle>
+                </svg>
+                <span>思考气泡</span>
+              </button>
+              <button type="button" class="bubble-tile" data-add-bubble="speechBubble" title="添加对话气泡">
+                <svg class="bubble-icon" viewBox="0 0 36 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9 4h18a5 5 0 0 1 5 5v6a5 5 0 0 1-5 5h-2.5l3 5.2-7.5-5.2H9a5 5 0 0 1-5-5V9a5 5 0 0 1 5-5z"></path>
+                </svg>
+                <span>对话气泡</span>
+              </button>
+              <button type="button" class="bubble-tile" data-add-bubble="cloudBubble" title="添加云朵气泡">
+                <svg class="bubble-icon" viewBox="0 0 36 28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M10.5 18.5h13a4.5 4.5 0 0 0 .8-8.9A5.5 5.5 0 0 0 14 7.5a4.8 4.8 0 0 0-4.2 3.2A4 4 0 0 0 10.5 18.5z"></path>
+                  <circle cx="25.5" cy="22" r="2"></circle>
+                  <circle cx="29.5" cy="25" r="1.3"></circle>
+                </svg>
+                <span>云朵气泡</span>
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <!-- Tab 3: Cut-Grid & Organizer Labels -->
         <div class="panel-body" id="tab-grid" hidden>
           <section class="card-section">
             <div class="section-head">
@@ -305,7 +349,7 @@
           </section>
         </div>
 
-        <!-- Tab 3: Layers -->
+        <!-- Tab 4: Layers -->
         <div class="panel-body" id="tab-layers" hidden>
           <section class="card-section">
             <div class="section-head">
@@ -555,6 +599,7 @@
             <div id="shortcut-popover" class="shortcut-popover" role="tooltip">
               <div class="shortcut-row"><span>编辑文字</span><kbd>双击文字</kbd></div>
               <div class="shortcut-row"><span>替换照片</span><kbd>双击图片</kbd></div>
+              <div class="shortcut-row"><span>粘贴替换</span><kbd>选中图片 ⌘V</kbd></div>
               <div class="shortcut-row"><span>粘贴图片</span><kbd>⌘V</kbd></div>
               <div class="shortcut-row"><span>撤销 / 重做</span><kbd>⌘Z / ⌘⇧Z</kbd></div>
               <div class="shortcut-row"><span>复制元素</span><kbd>⌘D</kbd></div>
@@ -1041,6 +1086,9 @@
                   <option value="filledRect">实心块</option>
                   <option value="line">实线</option>
                   <option value="dashedLine">虚线</option>
+                  <option value="thoughtBubble">思考气泡</option>
+                  <option value="speechBubble">对话气泡</option>
+                  <option value="cloudBubble">云朵气泡</option>
                 </select>
               </label>
               <div class="field-grid-2">
@@ -1052,6 +1100,16 @@
                   <span>圆角 px</span>
                   <input type="number" id="shp-radius" min="0" max="40" step="1">
                 </label>
+              </div>
+              <div class="shp-flip-row">
+                <button type="button" id="shp-flipx" class="toggle-btn" title="水平翻转（切换气泡尾巴方向）" aria-pressed="false">
+                  <svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3v18"></path>
+                    <path d="M8 7l-5 5 5 5V7z"></path>
+                    <path d="M16 7l5 5-5 5V7z"></path>
+                  </svg>
+                  <span>左右翻转</span>
+                </button>
               </div>
               <div class="tone-group">
                 <span class="tone-label">灰阶</span>

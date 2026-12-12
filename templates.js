@@ -11,6 +11,16 @@ const M1Templates = (() => {
   const VALID_TEXT_DITHERS = ["atkinson", "blueNoise", "bayer", "thermal5"];
   const VALID_EDGE_MODES = ["none", "dog", "sobel", "laplacian", "halo"];
   const VALID_FRAMES = ["none", "polaroid", "stamp", "film", "double", "circle", "tape", "macWindow"];
+  const VALID_SHAPES = [
+    "rect",
+    "roundRect",
+    "filledRect",
+    "line",
+    "dashedLine",
+    "thoughtBubble",
+    "speechBubble",
+    "cloudBubble",
+  ];
   const VALID_IMAGE_MODES = [
     "lineartAtkinson",
     "atkinson",
@@ -335,10 +345,11 @@ const M1Templates = (() => {
   }
 
   function createShapeElement(overrides = {}) {
+    const shape = VALID_SHAPES.includes(overrides.shape) ? overrides.shape : "rect";
     return {
       id: makeId("shp"),
       type: "shape",
-      shape: "rect", // rect | roundRect | filledRect | line | dashedLine
+      shape, // rect | roundRect | filledRect | line | dashedLine | thoughtBubble | speechBubble | cloudBubble
       cx: 160,
       cy: 120,
       w: 180,
@@ -349,8 +360,11 @@ const M1Templates = (() => {
       strokeWidth: 2,
       borderRadius: 8,
       tone: "black", // black | dark | mid | light | pale
+      flipX: false,
       visible: true,
       ...overrides,
+      shape,
+      flipX: Boolean(overrides.flipX),
     };
   }
 
@@ -1432,6 +1446,7 @@ const M1Templates = (() => {
           return createShapeElement({
             ...item,
             id: typeof item.id === "string" && item.id ? item.id : makeId("shp"),
+            shape: VALID_SHAPES.includes(item.shape) ? item.shape : "rect",
             cx: Number.isFinite(Number(item.cx)) ? Number(item.cx) : paperInfo.widthDots / 2,
             cy: Number.isFinite(Number(item.cy)) ? Number(item.cy) : paperInfo.heightDots / 2,
             w: clamp(Number(item.w) || 120, 8, 800),
@@ -1442,6 +1457,7 @@ const M1Templates = (() => {
             strokeWidth: clamp(Number(item.strokeWidth) || 2, 1, 10),
             borderRadius: clamp(Number(item.borderRadius) || 0, 0, 40),
             tone: VALID_TONES.includes(item.tone) ? item.tone : "black",
+            flipX: Boolean(item.flipX),
             visible: item.visible !== false,
           });
         }
@@ -1565,6 +1581,7 @@ const M1Templates = (() => {
     DOTS_PER_MM,
     MAX_PRINT_WIDTH_DOTS,
     TONE_TO_SHADE,
+    VALID_SHAPES,
     QUICK_GRIDS,
     CREATIVE_TEMPLATES,
     LABEL_TEMPLATES,

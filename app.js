@@ -24,6 +24,18 @@
     eyeOff: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6a2.5 2.5 0 0 0 3.5 3.5"/><path d="M6.4 6.7C4 8.2 2 12 2 12s3.8 6 10 6c1.9 0 3.6-.5 5-1.3"/><path d="M14.2 6.3A10.7 10.7 0 0 1 22 12s-1.2 2-3.2 3.6"/></svg>',
     del: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     download: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M8 11l4 4 4-4"/><path d="M4 19h16"/></svg>',
+    bringback: '<svg class="ico-sm" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>',
+  };
+
+  const SHAPE_NAMES = {
+    rect: "直角框",
+    roundRect: "圆角框",
+    filledRect: "实心块",
+    line: "实线",
+    dashedLine: "虚线",
+    thoughtBubble: "思考气泡",
+    speechBubble: "对话气泡",
+    cloudBubble: "云朵气泡",
   };
 
   // Creative Stickers & Emoji catalog
@@ -280,8 +292,13 @@
   let snapGuides = [];
   let replacingImageId = null;
   let inlineEditingId = null;
+  let inlineEditingBeforeDoc = null;
+  let inlineEditingOrigText = "";
   let activeStickerCategory = "emoji";
   let stickerCascadeStep = 0;
+  let activeLibraryCategory = "all";
+  let libraryManifest = null;
+  let libraryBusyId = null;
 
   // Undo / Redo history
   const undoStack = [];
@@ -847,8 +864,8 @@
 
   function computeFitZoom() {
     const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
-    const availW = Math.max(200, viewport.clientWidth - 96);
-    const availH = Math.max(180, viewport.clientHeight - 96);
+    const availW = Math.max(200, viewport.clientWidth - 132);
+    const availH = Math.max(180, viewport.clientHeight - 132);
     const scale = Math.min(availW / widthDots, availH / heightDots);
     return M1Templates.clamp(Number(scale.toFixed(2)), 0.75, 3.4);
   }
@@ -971,6 +988,69 @@
     updatePrinterControls();
   }
 
+  function getElementDisplayLabel(el) {
+    if (!el) return "元素";
+    if (el.type === "text") {
+      const prefix = el.cell ? `[${el.cell.row * doc.grid.cols + el.cell.col + 1}] ` : "";
+      return prefix + (el.text.replace(/\n/g, " ") || "空文本");
+    }
+    if (el.type === "image") {
+      return el.labelName || `图片 ${toMm(el.w)}×${toMm(el.h)}`;
+    }
+    if (el.type === "doodle") {
+      return `涂鸦 (${el.strokes?.length || 0} 笔)`;
+    }
+    return SHAPE_NAMES[el.shape] || "图形";
+  }
+
+  function getElementCompactTag(el) {
+    if (!el) return "元素";
+    if (el.type === "text") {
+      const t = (el.text || "").replace(/\n/g, " ").trim();
+      if (!t) return "文字";
+      return t.length > 7 ? `${t.slice(0, 6)}…` : t;
+    }
+    if (el.type === "image") {
+      return el.labelName || "图片";
+    }
+    if (el.type === "doodle") return "涂鸦";
+    return SHAPE_NAMES[el.shape] || "图形";
+  }
+
+  function getElementPaperVisibility(el) {
+    const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
+    const b = M1Renderer.getWorldBounds(el);
+    const ix0 = Math.max(0, b.minX);
+    const iy0 = Math.max(0, b.minY);
+    const ix1 = Math.min(widthDots, b.maxX);
+    const iy1 = Math.min(heightDots, b.maxY);
+    const interW = Math.max(0, ix1 - ix0);
+    const interH = Math.max(0, iy1 - iy0);
+    const totalArea = Math.max(1, b.w * b.h);
+    const visibleRatio = (interW * interH) / totalArea;
+    return {
+      bounds: b,
+      visibleRatio,
+      completelyOff: interW <= 0 || interH <= 0,
+      mostlyOff: visibleRatio < 0.3,
+    };
+  }
+
+  function isElementOffCanvas(el) {
+    if (!el) return false;
+    return getElementPaperVisibility(el).completelyOff;
+  }
+
+  function clampToPasteboard(el, nx, ny) {
+    const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
+    const padX = Math.max(56, (el.w || 40) * 0.75);
+    const padY = Math.max(56, (el.h || 40) * 0.75);
+    return {
+      cx: M1Templates.clamp(nx, -padX, widthDots + padX),
+      cy: M1Templates.clamp(ny, -padY, heightDots + padY),
+    };
+  }
+
   function svgEl(tag, attrs = {}) {
     const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
     for (const [k, v] of Object.entries(attrs)) {
@@ -1071,6 +1151,65 @@
       }
     }
 
+    // 2b. Off-canvas pasteboard ghost boxes (so parked/bleeding elements never disappear on the drafting mat)
+    if (!drawSession.active) {
+      for (const el of doc.elements) {
+        if (el.visible === false || el.id === inlineEditingId) continue;
+        const vis = getElementPaperVisibility(el);
+        if (!vis.completelyOff && !vis.mostlyOff) continue;
+
+        const c = M1Renderer.getElementCorners(el);
+        const pts = [c.nw, c.ne, c.se, c.sw].map((p) => `${p.x * zoom},${p.y * zoom}`).join(" ");
+        const isSel = el.id === selectedId;
+        const ghostGroup = svgEl("g", {
+          class: isSel ? "pasteboard-ghost is-selected" : "pasteboard-ghost",
+          "data-ghost-id": el.id,
+        });
+        ghostGroup.appendChild(
+          svgEl("polygon", {
+            class: "pasteboard-ghost-rect",
+            points: pts,
+            fill: isSel ? "rgba(255, 107, 142, 0.14)" : "rgba(255, 107, 142, 0.10)",
+            stroke: isSel ? "#D42E62" : "rgba(212, 46, 98, 0.72)",
+            "stroke-width": isSel ? 1.5 : 1.35,
+            "stroke-dasharray": "5 3",
+          })
+        );
+
+        const tagText = getElementCompactTag(el);
+        const cxPx = el.cx * zoom;
+        const cyPx = el.cy * zoom;
+        const pillW = Math.max(44, Math.min(132, tagText.length * 10 + 18));
+        const pillH = 19;
+        ghostGroup.appendChild(
+          svgEl("rect", {
+            class: "pasteboard-ghost-pill",
+            x: cxPx - pillW / 2,
+            y: cyPx - pillH / 2,
+            width: pillW,
+            height: pillH,
+            rx: 9.5,
+            fill: "rgba(255, 255, 255, 0.94)",
+            stroke: "rgba(212, 46, 98, 0.48)",
+            "stroke-width": 1,
+          })
+        );
+        const pillLabel = svgEl("text", {
+          class: "pasteboard-ghost-text",
+          x: cxPx,
+          y: cyPx + 0.5,
+          "text-anchor": "middle",
+          "dominant-baseline": "central",
+          "font-size": 10,
+          "font-weight": 600,
+          fill: "#D42E62",
+        });
+        pillLabel.textContent = tagText;
+        ghostGroup.appendChild(pillLabel);
+        overlaySvg.appendChild(ghostGroup);
+      }
+    }
+
     // 3. Hover outline (when not selected)
     if (!drawSession.active && hoveredId && hoveredId !== selectedId && !interaction) {
       const hovered = doc.elements.find((e) => e.id === hoveredId);
@@ -1161,7 +1300,7 @@
   function showHud(text, dotX, dotY) {
     hudBadge.textContent = text;
     hudBadge.style.left = `${dotX * zoom}px`;
-    hudBadge.style.top = `${Math.max(18, dotY * zoom - 12)}px`;
+    hudBadge.style.top = `${Math.max(-20, dotY * zoom - 12)}px`;
     hudBadge.hidden = false;
   }
 
@@ -1296,6 +1435,7 @@
     stageSection?.classList.remove("is-drawing");
     paperSurface.classList.remove("is-drawing");
     paperSurface.style.cursor = "default";
+    viewport.style.cursor = "default";
     clearDrawLiveCanvas();
     drawLiveCanvas.hidden = true;
     drawBar.hidden = true;
@@ -1436,7 +1576,7 @@
   $("btn-draw-undo").addEventListener("click", undoLastDrawStroke);
   $("btn-draw-done").addEventListener("click", exitDrawMode);
 
-  // --- Pointer Interactions on Canvas ---
+  // --- Pointer Interactions on Canvas & Off-Canvas Pasteboard ---
 
   function pointerToDots(event) {
     const rect = paperSurface.getBoundingClientRect();
@@ -1444,6 +1584,24 @@
       x: (event.clientX - rect.left) / zoom,
       y: (event.clientY - rect.top) / zoom,
     };
+  }
+
+  function isClickOnViewportScrollbar(event) {
+    if (event.target !== viewport) return false;
+    const rect = viewport.getBoundingClientRect();
+    const relX = event.clientX - rect.left;
+    const relY = event.clientY - rect.top;
+    return relX > viewport.clientWidth || relY > viewport.clientHeight;
+  }
+
+  function safeSetPointerCapture(target, pointerId) {
+    try {
+      if (target && typeof target.setPointerCapture === "function") {
+        target.setPointerCapture(pointerId);
+      }
+    } catch {
+      // Ignore synthetic PointerEvents without an active pointer
+    }
   }
 
   function hitTestTopElement(px, py) {
@@ -1477,15 +1635,21 @@
     return { v, h };
   }
 
-  paperSurface.addEventListener("pointerdown", (event) => {
+  viewport.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 && event.pointerType !== "pen" && event.pointerType !== "touch") return;
-    if (event.target === inlineEditor) return;
+    if (isClickOnViewportScrollbar(event)) return;
+    if (event.target === inlineEditor || event.target?.closest?.("#inline-editor")) return;
     if (inlineEditingId) closeInlineEditor(true);
 
     if (drawSession.active) {
-      event.preventDefault();
-      paperSurface.setPointerCapture(event.pointerId);
       const pt = pointerToDots(event);
+      const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
+      const nearPaper =
+        paperSurface.contains(event.target) ||
+        (pt.x >= -12 && pt.x <= widthDots + 12 && pt.y >= -12 && pt.y <= heightDots + 12);
+      if (!nearPaper) return;
+      event.preventDefault();
+      safeSetPointerCapture(viewport, event.pointerId);
       const p = sampleStrokePressure({ pointerType: event.pointerType, pressure: event.pressure, dotX: pt.x, dotY: pt.y }, null, performance.now(), 0.72);
       drawSession.activeStroke = {
         pointerId: event.pointerId,
@@ -1504,7 +1668,7 @@
 
     if (handleKey && sel) {
       event.preventDefault();
-      paperSurface.setPointerCapture(event.pointerId);
+      safeSetPointerCapture(viewport, event.pointerId);
       const startPt = pointerToDots(event);
       const beforeDoc = M1Templates.cloneDoc(doc);
       const orig = { ...sel };
@@ -1547,7 +1711,7 @@
       return;
     }
 
-    // Body hit test
+    // Body hit test (works seamlessly across both #paper-surface and the surrounding pasteboard mat)
     const pt = pointerToDots(event);
     const hit = hitTestTopElement(pt.x, pt.y);
     if (hit) {
@@ -1558,7 +1722,7 @@
       syncCellInputsSelection();
       renderOverlayAndHandles();
 
-      paperSurface.setPointerCapture(event.pointerId);
+      safeSetPointerCapture(viewport, event.pointerId);
       interaction = {
         mode: "move",
         pointerId: event.pointerId,
@@ -1579,7 +1743,7 @@
     }
   });
 
-  paperSurface.addEventListener("pointermove", (event) => {
+  viewport.addEventListener("pointermove", (event) => {
     const pt = pointerToDots(event);
 
     if (drawSession.active) {
@@ -1609,11 +1773,15 @@
     }
 
     if (!interaction) {
+      if (event.target?.dataset?.handle) {
+        viewport.style.cursor = "";
+        return;
+      }
       const hit = hitTestTopElement(pt.x, pt.y);
       const nextHover = hit ? hit.id : null;
       if (nextHover !== hoveredId) {
         hoveredId = nextHover;
-        paperSurface.style.cursor = nextHover ? "move" : "default";
+        viewport.style.cursor = nextHover ? "move" : "default";
         renderOverlayAndHandles();
       }
       return;
@@ -1663,8 +1831,9 @@
         }
       }
 
-      el.cx = Math.round(nx * 2) / 2;
-      el.cy = Math.round(ny * 2) / 2;
+      const clamped = clampToPasteboard(el, nx, ny);
+      el.cx = Math.round(clamped.cx * 2) / 2;
+      el.cy = Math.round(clamped.cy * 2) / 2;
       showHud(`X ${toMm(el.cx)} · Y ${toMm(el.cy)} mm`, el.cx, el.cy - el.h / 2);
       renderCanvasOnly();
       syncTransformInputsOnly(el);
@@ -1768,12 +1937,20 @@
     renderOverlayAndHandles();
   }
 
-  paperSurface.addEventListener("pointerup", endInteraction);
-  paperSurface.addEventListener("pointercancel", endInteraction);
+  viewport.addEventListener("pointerup", endInteraction);
+  viewport.addEventListener("pointercancel", endInteraction);
+  viewport.addEventListener("pointerleave", () => {
+    if (!interaction && hoveredId !== null) {
+      hoveredId = null;
+      viewport.style.cursor = "default";
+      renderOverlayAndHandles();
+    }
+  });
 
   // Double-click text to edit inline, or double-click image to replace in-place
-  paperSurface.addEventListener("dblclick", (event) => {
+  viewport.addEventListener("dblclick", (event) => {
     if (drawSession.active) return;
+    if (isClickOnViewportScrollbar(event)) return;
     const pt = pointerToDots(event);
     const hit = hitTestTopElement(pt.x, pt.y);
     if (!hit) return;
@@ -1789,7 +1966,10 @@
   });
 
   function openInlineEditor(el) {
+    flushPendingHistory();
     inlineEditingId = el.id;
+    inlineEditingBeforeDoc = M1Templates.cloneDoc(doc);
+    inlineEditingOrigText = el.text || "";
     selectedId = el.id;
     const left = (el.cx - el.w / 2) * zoom;
     const top = (el.cy - el.h / 2) * zoom;
@@ -1822,13 +2002,18 @@
     if (!inlineEditingId) return;
     const el = doc.elements.find((e) => e.id === inlineEditingId);
     const nextVal = inlineEditor.value;
+    const beforeDoc = inlineEditingBeforeDoc;
+    const origText = inlineEditingOrigText;
     inlineEditingId = null;
+    inlineEditingBeforeDoc = null;
+    inlineEditingOrigText = "";
     inlineEditor.hidden = true;
-    if (applyChanges && el && el.text !== nextVal) {
-      commitChange(() => {
-        el.text = nextVal;
-        autoGrowTextBox(el);
-      });
+    if (applyChanges && el && nextVal !== origText) {
+      el.text = nextVal;
+      autoGrowTextBox(el);
+      if (beforeDoc) pushUndoSnapshot(beforeDoc);
+      M1Templates.saveLastDoc(doc);
+      syncAllUI();
     } else {
       renderCanvasOnly();
     }
@@ -1841,6 +2026,7 @@
     autoGrowTextBox(el);
     renderCanvasOnly();
     if ($("prop-text")) $("prop-text").value = el.text;
+    syncLayersList();
     syncCellInputsValues();
   });
 
@@ -1909,13 +2095,47 @@
       btn.className = "sticker-btn";
       if (spec.isEmoji) btn.classList.add("is-emoji");
       btn.textContent = sym;
-      btn.title = `添加 ${sym}`;
+      btn.title = spec.isEmoji ? `添加 ${sym} 图片贴纸（可调算法与曲线）` : `添加 ${sym}`;
       btn.addEventListener("click", () => {
+        if (drawSession.active) exitDrawMode();
         const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
         const step = stickerCascadeStep % 5;
         stickerCascadeStep++;
         const offsetX = (step - 2) * 14;
         const offsetY = ((step % 3) - 1) * 10;
+
+        // Color Emoji -> real transparent image element with full 14-algo / curve / frame inspector
+        if (spec.isEmoji && typeof M1Renderer.rasterizeEmojiToImage === "function") {
+          const raster = M1Renderer.rasterizeEmojiToImage(sym, 256);
+          if (raster && raster.dataUrl) {
+            const nw = raster.width || 256;
+            const nh = raster.height || 256;
+            const targetMax = M1Templates.clamp(Math.round(Math.min(widthDots, heightDots) * 0.34), 64, 86);
+            const scale = targetMax / Math.max(nw, nh);
+            const w = Math.max(24, Math.round(nw * scale));
+            const h = Math.max(24, Math.round(nh * scale));
+            const imgEl = M1Templates.createImageElement({
+              dataUrl: raster.dataUrl,
+              naturalWidth: nw,
+              naturalHeight: nh,
+              cx: M1Templates.clamp(Math.round(widthDots / 2 + offsetX), 24, widthDots - 24),
+              cy: M1Templates.clamp(Math.round(heightDots / 2 + offsetY), 24, heightDots - 24),
+              w,
+              h,
+              mode: "lineartAtkinson",
+              sharpen: true,
+              frame: "none",
+              isEmojiSticker: true,
+              labelName: `${sym} 表情`,
+            });
+            commitChange(() => {
+              doc.elements.push(imgEl);
+              selectedId = imgEl.id;
+            });
+            return;
+          }
+        }
+
         const size = spec.isEmoji ? 44 : 34;
         const box = spec.isEmoji ? 60 : 48;
         addTextElement(sym, {
@@ -2572,20 +2792,296 @@
     if (drawSession.active) exitDrawMode();
     const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
     const isLine = shapeType === "line" || shapeType === "dashedLine";
+    const isBubble = shapeType === "thoughtBubble" || shapeType === "speechBubble" || shapeType === "cloudBubble";
     const el = M1Templates.createShapeElement({
       shape: shapeType,
       cx: Math.round(widthDots / 2),
       cy: Math.round(heightDots / 2),
-      w: Math.round(widthDots * 0.72),
-      h: isLine ? 12 : Math.round(heightDots * 0.45),
-      strokeWidth: 2,
+      w: Math.round(widthDots * (isBubble ? 0.58 : 0.72)),
+      h: isLine ? 12 : Math.round(heightDots * (isBubble ? 0.48 : 0.45)),
+      strokeWidth: isBubble ? 2.5 : 2,
       borderRadius: shapeType === "roundRect" ? 8 : 0,
+      flipX: false,
     });
     commitChange(() => {
       doc.elements.push(el);
       selectedId = el.id;
     });
   }
+
+  // --- Online WebP Asset Library & 3-Part Editable Meme Kits ---
+
+  function cropDataUrlToAspect(dataUrl, cropAspectRatio) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("图片解码失败"));
+      img.onload = () => {
+        let sx = 0;
+        let sy = 0;
+        let sw = img.naturalWidth;
+        let sh = img.naturalHeight;
+        if (cropAspectRatio && Number.isFinite(cropAspectRatio) && cropAspectRatio > 0.1 && cropAspectRatio < 10) {
+          const srcRatio = sw / sh;
+          if (Math.abs(srcRatio / cropAspectRatio - 1) > 0.04) {
+            if (srcRatio > cropAspectRatio) {
+              const targetSw = sh * cropAspectRatio;
+              sx = (sw - targetSw) / 2;
+              sw = targetSw;
+            } else {
+              const targetSh = sw / cropAspectRatio;
+              sy = (sh - targetSh) * 0.38;
+              sh = targetSh;
+            }
+          }
+        }
+        const maxDim = 640;
+        let tw = Math.round(sw);
+        let th = Math.round(sh);
+        if (tw > maxDim || th > maxDim) {
+          const ratio = Math.min(maxDim / tw, maxDim / th);
+          tw = Math.max(1, Math.round(tw * ratio));
+          th = Math.max(1, Math.round(th * ratio));
+        }
+        const off = document.createElement("canvas");
+        off.width = tw;
+        off.height = th;
+        const octx = off.getContext("2d");
+        octx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
+        const croppedUrl = off.toDataURL("image/png");
+        const readyImg = new Image();
+        readyImg.onload = () => {
+          M1Renderer.registerImage(croppedUrl, readyImg);
+          resolve({ dataUrl: croppedUrl, width: tw, height: th });
+        };
+        readyImg.src = croppedUrl;
+      };
+      img.src = dataUrl;
+    });
+  }
+
+  function syncLibraryReplaceButtons() {
+    const sel = getSelected();
+    const canReplace = Boolean(sel && sel.type === "image");
+    document.querySelectorAll("#lib-grid .lib-act-replace").forEach((btn) => {
+      btn.hidden = !canReplace;
+    });
+  }
+
+  async function handleLibraryInsert(item, mode) {
+    if (!item || typeof M1Library === "undefined" || libraryBusyId) return;
+    if (drawSession.active) exitDrawMode();
+    libraryBusyId = item.id;
+    try {
+      const imgAsset = await M1Library.loadAssetImage(item);
+      if (!imgAsset || !imgAsset.dataUrl) {
+        throw new Error("素材加载失败");
+      }
+
+      if (mode === "meme" && typeof M1Library.buildMemeElements === "function") {
+        const created = M1Library.buildMemeElements(item, doc.paper, imgAsset);
+        if (Array.isArray(created) && created.length > 0) {
+          for (const el of created) {
+            if (el.type === "image" && !el.labelName) {
+              el.labelName = item.name;
+            }
+          }
+          const preferredSel =
+            created.find((e) => e.type === "text") ||
+            created.find((e) => e.type === "shape") ||
+            created[created.length - 1];
+          commitChange(() => {
+            for (const el of created) {
+              doc.elements.push(el);
+            }
+            selectedId = preferredSel.id;
+          });
+          return;
+        }
+      }
+
+      if (mode === "replace") {
+        const sel = getSelected();
+        if (sel && sel.type === "image") {
+          let finalAsset = imgAsset;
+          if (sel.frame && sel.frame !== "none") {
+            const layout = M1Renderer.computeFrameLayout(sel.frame, sel.w, sel.h);
+            if (layout?.photoRect?.w > 0 && layout?.photoRect?.h > 0) {
+              finalAsset = await cropDataUrlToAspect(imgAsset.dataUrl, layout.photoRect.w / layout.photoRect.h);
+            }
+          }
+          commitChange(() => {
+            const target = doc.elements.find((e) => e.id === sel.id && e.type === "image");
+            if (!target) return;
+            target.dataUrl = finalAsset.dataUrl;
+            target.naturalWidth = finalAsset.width;
+            target.naturalHeight = finalAsset.height;
+            target.labelName = item.name;
+            delete target.isEmojiSticker;
+            if (!target.frame || target.frame === "none") {
+              if (target.lockAspect !== false && finalAsset.width > 0 && finalAsset.height > 0) {
+                const scaleFit = Math.min(target.w / finalAsset.width, target.h / finalAsset.height);
+                target.w = Math.max(16, Math.round(finalAsset.width * scaleFit));
+                target.h = Math.max(16, Math.round(finalAsset.height * scaleFit));
+              }
+            }
+            selectedId = target.id;
+          });
+          return;
+        }
+      }
+
+      // Default: insert clean transparent chibi head as editable image element
+      const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
+      const nw = imgAsset.width || item.width || 256;
+      const nh = imgAsset.height || item.height || 256;
+      const maxBox = Math.min(widthDots * 0.62, heightDots * 0.68);
+      const scale = Math.min(maxBox / nw, maxBox / nh, 1);
+      const w = Math.max(32, Math.round(nw * scale));
+      const h = Math.max(32, Math.round(nh * scale));
+      const imgEl = M1Templates.createImageElement({
+        dataUrl: imgAsset.dataUrl,
+        naturalWidth: nw,
+        naturalHeight: nh,
+        cx: Math.round(widthDots / 2),
+        cy: Math.round(heightDots / 2),
+        w,
+        h,
+        mode: item.defaultMode || "lineartAtkinson",
+        sharpen: true,
+        frame: "none",
+        labelName: item.name,
+      });
+      commitChange(() => {
+        doc.elements.push(imgEl);
+        selectedId = imgEl.id;
+      });
+    } catch (err) {
+      report(`素材加载失败：${err.message}`, "error");
+    } finally {
+      libraryBusyId = null;
+    }
+  }
+
+  function renderLibraryFilters() {
+    const wrap = $("lib-filters");
+    if (!wrap) return;
+    wrap.innerHTML = "";
+    const categories = libraryManifest?.categories || [{ id: "all", label: "全部" }];
+    for (const cat of categories) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chip-btn";
+      btn.dataset.libCat = cat.id;
+      btn.setAttribute("role", "tab");
+      const active = cat.id === activeLibraryCategory;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-selected", String(active));
+      btn.textContent = cat.label;
+      btn.addEventListener("click", () => {
+        activeLibraryCategory = cat.id;
+        renderLibraryFilters();
+        renderLibraryGrid();
+      });
+      wrap.appendChild(btn);
+    }
+  }
+
+  function renderLibraryGrid() {
+    const grid = $("lib-grid");
+    const countEl = $("lib-count");
+    if (!grid) return;
+    grid.innerHTML = "";
+    const allItems = libraryManifest?.items || [];
+    const items =
+      activeLibraryCategory === "all"
+        ? allItems
+        : allItems.filter((it) => it.category === activeLibraryCategory);
+
+    if (countEl) countEl.textContent = `${items.length} 项`;
+    if (!items.length) {
+      const note = document.createElement("p");
+      note.className = "empty-note";
+      note.textContent = "暂无素材";
+      grid.appendChild(note);
+      return;
+    }
+
+    const canReplace = Boolean(getSelected()?.type === "image");
+    for (const item of items) {
+      const card = document.createElement("div");
+      card.className = "lib-card";
+      card.dataset.itemId = item.id;
+
+      const mainBtn = document.createElement("button");
+      mainBtn.type = "button";
+      mainBtn.className = "lib-card-main";
+      mainBtn.dataset.libAct = "insert";
+      mainBtn.title = `插入 ${item.name} 透明贴纸`;
+      mainBtn.innerHTML = `
+        <div class="lib-thumb-box">
+          <img src="${escapeHtml(item.file)}" alt="${escapeHtml(item.name)}" class="lib-thumb" loading="lazy">
+        </div>
+        <span class="lib-card-name">${escapeHtml(item.name)}</span>
+      `;
+      mainBtn.addEventListener("click", () => handleLibraryInsert(item, "insert"));
+
+      const actions = document.createElement("div");
+      actions.className = "lib-card-actions";
+
+      if (item.meme) {
+        const memeBtn = document.createElement("button");
+        memeBtn.type = "button";
+        memeBtn.className = "lib-act-btn lib-act-meme";
+        memeBtn.dataset.libAct = "meme";
+        memeBtn.title = `插入「${item.meme.text || "我是好模型"}」3 层可编辑表情包`;
+        memeBtn.textContent = "+ 气泡";
+        memeBtn.addEventListener("click", () => handleLibraryInsert(item, "meme"));
+        actions.appendChild(memeBtn);
+      }
+
+      const replaceBtn = document.createElement("button");
+      replaceBtn.type = "button";
+      replaceBtn.className = "lib-act-btn lib-act-replace";
+      replaceBtn.dataset.libAct = "replace";
+      replaceBtn.title = "替换当前选中的图片";
+      replaceBtn.textContent = "替换";
+      replaceBtn.hidden = !canReplace;
+      replaceBtn.addEventListener("click", () => handleLibraryInsert(item, "replace"));
+      actions.appendChild(replaceBtn);
+
+      card.appendChild(mainBtn);
+      card.appendChild(actions);
+      grid.appendChild(card);
+    }
+  }
+
+  function initAssetLibrary() {
+    if (typeof M1Library === "undefined") return;
+    if (typeof M1Library.getCachedManifest === "function") {
+      libraryManifest = M1Library.getCachedManifest();
+      renderLibraryFilters();
+      renderLibraryGrid();
+    }
+    if (typeof M1Library.getManifest === "function") {
+      M1Library.getManifest()
+        .then((manifest) => {
+          if (manifest && Array.isArray(manifest.items)) {
+            libraryManifest = manifest;
+            renderLibraryFilters();
+            renderLibraryGrid();
+          }
+        })
+        .catch(() => {
+          // Fallback manifest already rendered
+        });
+    }
+  }
+
+  document.querySelectorAll("#bubble-grid button[data-add-bubble]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      addShapeElement(btn.dataset.addBubble);
+    });
+  });
 
   function triggerImagePick(replaceId = null) {
     replacingImageId = replaceId;
@@ -2653,6 +3149,7 @@
 
   async function insertImageFile(file) {
     const replaceId = replacingImageId;
+    replacingImageId = null;
     const replaceTarget = replaceId
       ? doc.elements.find((e) => e.id === replaceId && e.type === "image") || null
       : null;
@@ -2682,6 +3179,8 @@
             target.dataUrl = dataUrl;
             target.naturalWidth = width;
             target.naturalHeight = height;
+            delete target.isEmojiSticker;
+            delete target.labelName;
             // For framed slots, keep exact framed slot box (image already cover-cropped cleanly);
             // for unframed images, preserve visual bounding footprint cleanly without distortion.
             if (!target.frame || target.frame === "none") {
@@ -2716,8 +3215,6 @@
       }
     } catch (err) {
       report(`图片加载失败：${err.message}`, "error");
-    } finally {
-      replacingImageId = null;
     }
   }
 
@@ -2843,18 +3340,13 @@
 
     for (let i = doc.elements.length - 1; i >= 0; i--) {
       const el = doc.elements[i];
+      const offCanvas = isElementOffCanvas(el);
       const item = document.createElement("div");
       item.className = "layer-item";
       if (el.id === selectedId) item.classList.add("is-selected");
       if (el.visible === false) item.classList.add("is-hidden");
+      if (offCanvas) item.classList.add("is-offcanvas");
 
-      const shapeNames = {
-        rect: "直角框",
-        roundRect: "圆角框",
-        filledRect: "实心块",
-        line: "实线",
-        dashedLine: "虚线",
-      };
       const iconHtml =
         el.type === "text"
           ? SVG_ICONS.text
@@ -2863,19 +3355,18 @@
             : el.type === "doodle"
               ? SVG_ICONS.doodle
               : SVG_ICONS.shape;
-      const label =
-        el.type === "text"
-          ? (el.cell ? `[${el.cell.row * doc.grid.cols + el.cell.col + 1}] ` : "") + (el.text.replace(/\n/g, " ") || "空文本")
-          : el.type === "image"
-            ? `图片 ${toMm(el.w)}×${toMm(el.h)}`
-            : el.type === "doodle"
-              ? `涂鸦 (${el.strokes?.length || 0} 笔)`
-              : shapeNames[el.shape] || "图形";
+      const label = getElementDisplayLabel(el);
+      const offTagHtml = offCanvas ? '<span class="layer-offcanvas-tag">画布外</span>' : "";
+      const bringBackBtnHtml = offCanvas
+        ? `<button type="button" class="layer-mini-btn layer-bringback-btn" data-act="bringback" title="归位到画布中心">${SVG_ICONS.bringback}</button>`
+        : "";
 
       item.innerHTML = `
         <span class="layer-type">${iconHtml}</span>
         <span class="layer-name">${escapeHtml(label)}</span>
+        ${offTagHtml}
         <div class="layer-btns">
+          ${bringBackBtnHtml}
           <button type="button" class="layer-mini-btn" data-act="up" title="上移">${SVG_ICONS.up}</button>
           <button type="button" class="layer-mini-btn" data-act="down" title="下移">${SVG_ICONS.down}</button>
           <button type="button" class="layer-mini-btn" data-act="vis" title="${el.visible === false ? "显示" : "隐藏"}">${el.visible === false ? SVG_ICONS.eyeOff : SVG_ICONS.eye}</button>
@@ -2885,6 +3376,15 @@
 
       item.addEventListener("click", (e) => {
         const act = e.target.closest("[data-act]")?.dataset.act;
+        if (act === "bringback") {
+          const { widthDots, heightDots } = M1Templates.paperToDots(doc.paper);
+          commitChange(() => {
+            el.cx = Math.round(widthDots / 2);
+            el.cy = Math.round(heightDots / 2);
+            selectedId = el.id;
+          });
+          return;
+        }
         if (act === "up" && i < doc.elements.length - 1) {
           commitChange(() => {
             [doc.elements[i], doc.elements[i + 1]] = [doc.elements[i + 1], doc.elements[i]];
@@ -3351,6 +3851,7 @@
 
     updateToolbarButtons();
     syncConcentrationUI(doc.concentration ?? 75);
+    syncLibraryReplaceButtons();
 
     if (!sel) {
       $("inspector-title").textContent = "画布";
@@ -3418,7 +3919,7 @@
       syncTransformInputsOnly(sel);
     } else if (sel.type === "image") {
       $("inspector-title").textContent = "图片";
-      $("inspector-badge").textContent = "图像";
+      $("inspector-badge").textContent = sel.isEmojiSticker ? "表情贴" : "图像";
       $("img-mode").value = sel.mode || "atkinson";
       $("img-threshold").value = String(sel.threshold ?? 170);
       $("val-img-threshold").textContent = String(sel.threshold ?? 170);
@@ -3446,10 +3947,16 @@
       syncTransformInputsOnly(sel);
     } else if (sel.type === "shape") {
       $("inspector-title").textContent = "图形";
-      $("inspector-badge").textContent = "矢量";
+      $("inspector-badge").textContent =
+        sel.shape === "thoughtBubble" || sel.shape === "speechBubble" || sel.shape === "cloudBubble"
+          ? "气泡"
+          : "矢量";
       $("shp-type").value = sel.shape || "roundRect";
       $("shp-stroke").value = String(sel.strokeWidth || 2);
       $("shp-radius").value = String(sel.borderRadius || 0);
+      const flipped = Boolean(sel.flipX);
+      $("shp-flipx").classList.toggle("is-active", flipped);
+      $("shp-flipx").setAttribute("aria-pressed", String(flipped));
       document.querySelectorAll("#prop-shp-tone button").forEach((b) => {
         b.classList.toggle("is-active", b.dataset.tone === (sel.tone || "black"));
       });
@@ -4285,6 +4792,14 @@
     });
   });
 
+  $("shp-flipx").addEventListener("click", () => {
+    const sel = getSelected();
+    if (!sel || sel.type !== "shape") return;
+    commitChange(() => {
+      sel.flipX = !sel.flipX;
+    });
+  });
+
   document.querySelectorAll("#prop-shp-tone button").forEach((btn) => {
     btn.addEventListener("click", () => {
       const sel = getSelected();
@@ -4502,7 +5017,7 @@
     setExportPopoverOpen(false);
   });
 
-  // Left Panel 3-Tab Switch (创作 | 分格 | 图层)
+  // Left Panel 4-Tab Switch (创作 | 素材 | 分格 | 图层)
   document.querySelectorAll(".tab-btn[data-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const tab = btn.dataset.tab;
@@ -4512,6 +5027,7 @@
         b.setAttribute("aria-selected", String(active));
       });
       $("tab-create").hidden = tab !== "create";
+      $("tab-library").hidden = tab !== "library";
       $("tab-grid").hidden = tab !== "grid";
       $("tab-layers").hidden = tab !== "layers";
     });
@@ -4520,10 +5036,11 @@
   // --- Drag & Drop / Clipboard Paste / Keyboard Shortcuts ---
 
   function hitImageAtClientPos(clientX, clientY) {
-    const rect = paperSurface.getBoundingClientRect();
-    if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
+    const vpRect = viewport.getBoundingClientRect();
+    if (clientX < vpRect.left || clientX > vpRect.right || clientY < vpRect.top || clientY > vpRect.bottom) {
       return null;
     }
+    const rect = paperSurface.getBoundingClientRect();
     const pt = {
       x: (clientX - rect.left) / zoom,
       y: (clientY - rect.top) / zoom,
@@ -4577,16 +5094,30 @@
     const tag = document.activeElement?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA") return;
     const items = e.clipboardData?.items;
-    if (!items) return;
-    for (const item of items) {
-      if (item.type.startsWith("image/")) {
-        const file = item.getAsFile();
-        if (file) {
-          e.preventDefault();
-          insertImageFile(file);
-          return;
+    const files = e.clipboardData?.files;
+    let file = null;
+    if (items && items.length) {
+      for (const item of items) {
+        if (item.type && item.type.startsWith("image/")) {
+          file = item.getAsFile();
+          if (file) break;
         }
       }
+    }
+    if (!file && files && files.length) {
+      for (const f of files) {
+        if (f.type && f.type.startsWith("image/")) {
+          file = f;
+          break;
+        }
+      }
+    }
+    if (file) {
+      e.preventDefault();
+      if (drawSession.active) exitDrawMode();
+      const sel = getSelected();
+      replacingImageId = sel && sel.type === "image" ? sel.id : null;
+      insertImageFile(file);
     }
   });
 
@@ -4643,13 +5174,22 @@
       if (!sel) return;
       e.preventDefault();
       const step = e.shiftKey ? DOTS_PER_MM : 1;
+      const wasOff = isElementOffCanvas(sel);
       mutateSoft(() => {
-        if (e.key === "ArrowLeft") sel.cx -= step;
-        if (e.key === "ArrowRight") sel.cx += step;
-        if (e.key === "ArrowUp") sel.cy -= step;
-        if (e.key === "ArrowDown") sel.cy += step;
+        let nx = sel.cx;
+        let ny = sel.cy;
+        if (e.key === "ArrowLeft") nx -= step;
+        if (e.key === "ArrowRight") nx += step;
+        if (e.key === "ArrowUp") ny -= step;
+        if (e.key === "ArrowDown") ny += step;
+        const clamped = clampToPasteboard(sel, nx, ny);
+        sel.cx = Math.round(clamped.cx * 2) / 2;
+        sel.cy = Math.round(clamped.cy * 2) / 2;
       });
       syncTransformInputsOnly(sel);
+      if (wasOff !== isElementOffCanvas(sel)) {
+        syncLayersList();
+      }
     }
   });
 
@@ -4683,6 +5223,7 @@
   initCurvePresets();
   initFramePicker();
   renderStickerGrid();
+  initAssetLibrary();
   syncDrawBarUI();
 
   if (!navigator.bluetooth) {
